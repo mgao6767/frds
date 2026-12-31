@@ -36,7 +36,7 @@
 <link rel="stylesheet" href="/style.css">
 <link rel="canonical" href="https://frds.io/">
 <meta property="og:url" content="https://frds.io/">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"frds","alternateName":"Financial Research Data Services","applicationCategory":"DeveloperApplication","applicationSubCategory":"Research data tool","operatingSystem":"Windows, macOS, Linux","url":"https://frds.io/","downloadUrl":"https://frds.io/download","softwareVersion":"3.2.1","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Mingze Gao","url":"https://mingze-gao.com"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"frds","alternateName":"Financial Research Data Services","applicationCategory":"DeveloperApplication","applicationSubCategory":"Research data tool","operatingSystem":"Windows, macOS, Linux","url":"https://frds.io/","downloadUrl":"https://frds.io/download","softwareVersion":"3.3.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Mingze Gao","url":"https://mingze-gao.com"}}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What does FRDS stand for?","acceptedAnswer":{"@type":"Answer","text":"Financial Research Data Services, after the frds Python package by the same author. The app brings that aim to whole research projects, in any empirical field."}},{"@type":"Question","name":"Is the data in the screenshots real?","acceptedAnswer":{"@type":"Answer","text":"No. The screenshots show a made-up project, and every number in it is random. Its file names are generic on purpose."}},{"@type":"Question","name":"Does frds run my code?","acceptedAnswer":{"@type":"Answer","text":"No. frds works out the connections from your code as written; running the analysis stays with Stata, Python or R."}},{"@type":"Question","name":"Where do tags and notes go?","acceptedAnswer":{"@type":"Answer","text":"Into frds's own data folder on your computer, next to its index, not into your project folders."}},{"@type":"Question","name":"Does it work on a Mac?","acceptedAnswer":{"@type":"Answer","text":"Yes. frds runs on Macs with Apple silicon or Intel chips and macOS 11 or later, as well as on Windows and Linux."}},{"@type":"Question","name":"I used the frds Python package. Where did it go?","acceptedAnswer":{"@type":"Answer","text":"It is still on PyPI, and its documentation has moved to Read the Docs. See the frds Python package."}}]}</script>
 </head>
 <body class="home">
@@ -121,16 +121,16 @@
       <p class="eyebrow">Lineage</p>
       <h2>Trace every result back to its source</h2>
       <ul class="ticks">
-        <li>Every script linked to the files it reads and writes: Stata, Python, R, SQL, Julia, notebooks and LaTeX</li>
+        <li>Every script linked to the files it reads and writes: Stata, Python, R, SQL, Julia, notebooks, Quarto and LaTeX</li>
         <li>Pick a dataset, a table or one column, and see what leads to it and what depends on it</li>
         <li>“If this changes, 2 scripts and 3 outputs are affected”</li>
       </ul>
       <div class="tour-inline"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-lineage-11" aria-label="Enlarge: The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects."><img class="for-dark" src="/img/lineage-dark-1280.webp" srcset="/img/lineage-dark-1280.webp 1280w, /img/lineage-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-lineage-12" aria-label="Enlarge: The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects."><img class="for-dark" src="/img/lineage-dark-1280.webp" srcset="/img/lineage-dark-1280.webp 1280w, /img/lineage-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects." loading="lazy" decoding="async">
 <img class="for-light" src="/img/lineage-light-1280.webp" srcset="/img/lineage-light-1280.webp 1280w, /img/lineage-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-lineage-11" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-lineage-11" popovertargetaction="hide">Close</button>
+<div id="zoom-lineage-12" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-lineage-12" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/lineage-dark-1280.webp" srcset="/img/lineage-dark-1280.webp 1280w, /img/lineage-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects." loading="lazy" decoding="async">
 <img class="for-light" src="/img/lineage-light-1280.webp" srcset="/img/lineage-light-1280.webp 1280w, /img/lineage-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects." loading="lazy" decoding="async">
 </div>
@@ -147,11 +147,11 @@
         <li>A table older than the script that makes it is flagged</li>
       </ul>
       <div class="tour-inline"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-timeline-12" aria-label="Enlarge: The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it."><img class="for-dark" src="/img/timeline-dark-1280.webp" srcset="/img/timeline-dark-1280.webp 1280w, /img/timeline-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-timeline-13" aria-label="Enlarge: The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it."><img class="for-dark" src="/img/timeline-dark-1280.webp" srcset="/img/timeline-dark-1280.webp 1280w, /img/timeline-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it." loading="lazy" decoding="async">
 <img class="for-light" src="/img/timeline-light-1280.webp" srcset="/img/timeline-light-1280.webp 1280w, /img/timeline-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-timeline-12" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-timeline-12" popovertargetaction="hide">Close</button>
+<div id="zoom-timeline-13" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-timeline-13" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/timeline-dark-1280.webp" srcset="/img/timeline-dark-1280.webp 1280w, /img/timeline-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it." loading="lazy" decoding="async">
 <img class="for-light" src="/img/timeline-light-1280.webp" srcset="/img/timeline-light-1280.webp 1280w, /img/timeline-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it." loading="lazy" decoding="async">
 </div>
@@ -168,11 +168,11 @@
         <li>The agent can ask frds too: what a change affects, what is out of date. <a href="/docs/agents">Connect an agent</a></li>
       </ul>
       <div class="tour-inline"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-changes-13" aria-label="Enlarge: The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date."><img class="for-dark" src="/img/changes-dark-1280.webp" srcset="/img/changes-dark-1280.webp 1280w, /img/changes-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-changes-14" aria-label="Enlarge: The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date."><img class="for-dark" src="/img/changes-dark-1280.webp" srcset="/img/changes-dark-1280.webp 1280w, /img/changes-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date." loading="lazy" decoding="async">
 <img class="for-light" src="/img/changes-light-1280.webp" srcset="/img/changes-light-1280.webp 1280w, /img/changes-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-changes-13" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-changes-13" popovertargetaction="hide">Close</button>
+<div id="zoom-changes-14" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-changes-14" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/changes-dark-1280.webp" srcset="/img/changes-dark-1280.webp 1280w, /img/changes-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date." loading="lazy" decoding="async">
 <img class="for-light" src="/img/changes-light-1280.webp" srcset="/img/changes-light-1280.webp 1280w, /img/changes-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date." loading="lazy" decoding="async">
 </div>
@@ -189,11 +189,11 @@
         <li>Orphans, broken links, and tables older than the script that makes them</li>
       </ul>
       <div class="tour-inline"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-health-14" aria-label="Enlarge: The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names."><img class="for-dark" src="/img/health-dark-1280.webp" srcset="/img/health-dark-1280.webp 1280w, /img/health-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-health-15" aria-label="Enlarge: The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names."><img class="for-dark" src="/img/health-dark-1280.webp" srcset="/img/health-dark-1280.webp 1280w, /img/health-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names." loading="lazy" decoding="async">
 <img class="for-light" src="/img/health-light-1280.webp" srcset="/img/health-light-1280.webp 1280w, /img/health-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-health-14" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-health-14" popovertargetaction="hide">Close</button>
+<div id="zoom-health-15" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-health-15" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/health-dark-1280.webp" srcset="/img/health-dark-1280.webp 1280w, /img/health-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names." loading="lazy" decoding="async">
 <img class="for-light" src="/img/health-light-1280.webp" srcset="/img/health-light-1280.webp 1280w, /img/health-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names." loading="lazy" decoding="async">
 </div>
@@ -210,11 +210,11 @@
         <li>Copy it as Markdown into your README. Nothing is written into your folders</li>
       </ul>
       <div class="tour-inline"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-manifest-15" aria-label="Enlarge: The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them."><img class="for-dark" src="/img/manifest-dark-1280.webp" srcset="/img/manifest-dark-1280.webp 1280w, /img/manifest-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-manifest-16" aria-label="Enlarge: The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them."><img class="for-dark" src="/img/manifest-dark-1280.webp" srcset="/img/manifest-dark-1280.webp 1280w, /img/manifest-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them." loading="lazy" decoding="async">
 <img class="for-light" src="/img/manifest-light-1280.webp" srcset="/img/manifest-light-1280.webp 1280w, /img/manifest-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-manifest-15" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-manifest-15" popovertargetaction="hide">Close</button>
+<div id="zoom-manifest-16" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-manifest-16" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/manifest-dark-1280.webp" srcset="/img/manifest-dark-1280.webp 1280w, /img/manifest-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them." loading="lazy" decoding="async">
 <img class="for-light" src="/img/manifest-light-1280.webp" srcset="/img/manifest-light-1280.webp 1280w, /img/manifest-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them." loading="lazy" decoding="async">
 </div>
@@ -231,11 +231,11 @@
         <li>Narrow by kind, file type or folder, and open the file with your words highlighted</li>
       </ul>
       <div class="tour-inline"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-search-kind-16" aria-label="Enlarge: Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size."><img class="for-dark" src="/img/search-kind-dark-1280.webp" srcset="/img/search-kind-dark-1280.webp 1280w, /img/search-kind-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-search-kind-17" aria-label="Enlarge: Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size."><img class="for-dark" src="/img/search-kind-dark-1280.webp" srcset="/img/search-kind-dark-1280.webp 1280w, /img/search-kind-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async">
 <img class="for-light" src="/img/search-kind-light-1280.webp" srcset="/img/search-kind-light-1280.webp 1280w, /img/search-kind-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-search-kind-16" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-search-kind-16" popovertargetaction="hide">Close</button>
+<div id="zoom-search-kind-17" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-search-kind-17" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/search-kind-dark-1280.webp" srcset="/img/search-kind-dark-1280.webp 1280w, /img/search-kind-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async">
 <img class="for-light" src="/img/search-kind-light-1280.webp" srcset="/img/search-kind-light-1280.webp 1280w, /img/search-kind-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async">
 </div>
@@ -247,16 +247,17 @@
       <p class="eyebrow">Viewer</p>
       <h2>Open any data file without a statistics package</h2>
       <ul class="ticks">
-        <li>Stata, SAS, SPSS, R, Parquet, Feather, Excel, CSV and JSON in one grid, labels and dates intact</li>
+        <li>Stata, SAS, SPSS, R, Parquet, Feather, Excel, CSV and JSON Lines in one grid, labels and dates intact</li>
         <li>A 47 GB SAS dataset of 33 million rows opens in 0.03 s</li>
-        <li>Each column's type, missing values and statistics. Filter with a condition, sort with a click</li>
+        <li>Each column's type, missing values and statistics. Filter with a click or a condition, sort with a click</li>
+        <li>Follow one firm through the project's datasets, and see which script's output no longer has it</li>
       </ul>
       <div class="tour-inline"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-dataset-17" aria-label="Enlarge: A Stata dataset in frds, with each variable's label and statistics in the schema panel."><img class="for-dark" src="/img/dataset-dark-1280.webp" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata dataset in frds, with each variable's label and statistics in the schema panel." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-dataset-18" aria-label="Enlarge: A Stata dataset in frds, with each variable's label and statistics in the schema panel."><img class="for-dark" src="/img/dataset-dark-1280.webp" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata dataset in frds, with each variable's label and statistics in the schema panel." loading="lazy" decoding="async">
 <img class="for-light" src="/img/dataset-light-1280.webp" srcset="/img/dataset-light-1280.webp 1280w, /img/dataset-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata dataset in frds, with each variable's label and statistics in the schema panel." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-dataset-17" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-dataset-17" popovertargetaction="hide">Close</button>
+<div id="zoom-dataset-18" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-dataset-18" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/dataset-dark-1280.webp" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Stata dataset in frds, with each variable's label and statistics in the schema panel." loading="lazy" decoding="async">
 <img class="for-light" src="/img/dataset-light-1280.webp" srcset="/img/dataset-light-1280.webp 1280w, /img/dataset-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Stata dataset in frds, with each variable's label and statistics in the schema panel." loading="lazy" decoding="async">
 </div>
@@ -273,11 +274,11 @@
         <li>Syntax colouring for Stata, SAS, Python, R, SQL, Julia, MATLAB and more</li>
       </ul>
       <div class="tour-inline"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-script-18" aria-label="Enlarge: A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets."><img class="for-dark" src="/img/script-dark-1280.webp" srcset="/img/script-dark-1280.webp 1280w, /img/script-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-script-19" aria-label="Enlarge: A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets."><img class="for-dark" src="/img/script-dark-1280.webp" srcset="/img/script-dark-1280.webp 1280w, /img/script-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async">
 <img class="for-light" src="/img/script-light-1280.webp" srcset="/img/script-light-1280.webp 1280w, /img/script-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-script-18" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-script-18" popovertargetaction="hide">Close</button>
+<div id="zoom-script-19" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-script-19" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/script-dark-1280.webp" srcset="/img/script-dark-1280.webp 1280w, /img/script-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async">
 <img class="for-light" src="/img/script-light-1280.webp" srcset="/img/script-light-1280.webp 1280w, /img/script-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async">
 </div>
@@ -294,11 +295,11 @@
         <li>Next to <code>reg</code> or <code>merge</code>, the columns the line uses. Nothing is run</li>
       </ul>
       <div class="tour-inline"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-margin-19" aria-label="Enlarge: A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values."><img class="for-dark" src="/img/margin-dark-1280.webp" srcset="/img/margin-dark-1280.webp 1280w, /img/margin-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-margin-20" aria-label="Enlarge: A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values."><img class="for-dark" src="/img/margin-dark-1280.webp" srcset="/img/margin-dark-1280.webp 1280w, /img/margin-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values." loading="lazy" decoding="async">
 <img class="for-light" src="/img/margin-light-1280.webp" srcset="/img/margin-light-1280.webp 1280w, /img/margin-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-margin-19" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-margin-19" popovertargetaction="hide">Close</button>
+<div id="zoom-margin-20" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-margin-20" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/margin-dark-1280.webp" srcset="/img/margin-dark-1280.webp 1280w, /img/margin-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values." loading="lazy" decoding="async">
 <img class="for-light" src="/img/margin-light-1280.webp" srcset="/img/margin-light-1280.webp 1280w, /img/margin-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values." loading="lazy" decoding="async">
 </div>
@@ -315,11 +316,11 @@
         <li>Join files of different formats to one another</li>
       </ul>
       <div class="tour-inline"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-query-20" aria-label="Enlarge: The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once."><img class="for-dark" src="/img/query-dark-1280.webp" srcset="/img/query-dark-1280.webp 1280w, /img/query-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-query-21" aria-label="Enlarge: The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once."><img class="for-dark" src="/img/query-dark-1280.webp" srcset="/img/query-dark-1280.webp 1280w, /img/query-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once." loading="lazy" decoding="async">
 <img class="for-light" src="/img/query-light-1280.webp" srcset="/img/query-light-1280.webp 1280w, /img/query-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-query-20" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-query-20" popovertargetaction="hide">Close</button>
+<div id="zoom-query-21" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-query-21" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/query-dark-1280.webp" srcset="/img/query-dark-1280.webp 1280w, /img/query-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once." loading="lazy" decoding="async">
 <img class="for-light" src="/img/query-light-1280.webp" srcset="/img/query-light-1280.webp 1280w, /img/query-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once." loading="lazy" decoding="async">
 </div>
@@ -336,11 +337,11 @@
         <li>Tag any file and keep notes on it</li>
       </ul>
       <div class="tour-inline"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-latex-21" aria-label="Enlarge: The LaTeX source of a paper in frds, with the tables and figure it includes."><img class="for-dark" src="/img/latex-dark-1280.webp" srcset="/img/latex-dark-1280.webp 1280w, /img/latex-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-latex-22" aria-label="Enlarge: The LaTeX source of a paper in frds, with the tables and figure it includes."><img class="for-dark" src="/img/latex-dark-1280.webp" srcset="/img/latex-dark-1280.webp 1280w, /img/latex-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async">
 <img class="for-light" src="/img/latex-light-1280.webp" srcset="/img/latex-light-1280.webp 1280w, /img/latex-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-latex-21" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-latex-21" popovertargetaction="hide">Close</button>
+<div id="zoom-latex-22" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-latex-22" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/latex-dark-1280.webp" srcset="/img/latex-dark-1280.webp 1280w, /img/latex-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async">
 <img class="for-light" src="/img/latex-light-1280.webp" srcset="/img/latex-light-1280.webp 1280w, /img/latex-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async">
 </div>
@@ -353,11 +354,11 @@
     <div class="tour-frames">
       <div class="tour-frame on">
         <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-lineage-22" aria-label="Enlarge: The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects."><img class="for-dark" src="/img/lineage-dark-1280.webp" srcset="/img/lineage-dark-1280.webp 1280w, /img/lineage-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-lineage-23" aria-label="Enlarge: The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects."><img class="for-dark" src="/img/lineage-dark-1280.webp" srcset="/img/lineage-dark-1280.webp 1280w, /img/lineage-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects." loading="lazy" decoding="async">
 <img class="for-light" src="/img/lineage-light-1280.webp" srcset="/img/lineage-light-1280.webp 1280w, /img/lineage-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-lineage-22" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-lineage-22" popovertargetaction="hide">Close</button>
+<div id="zoom-lineage-23" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-lineage-23" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/lineage-dark-1280.webp" srcset="/img/lineage-dark-1280.webp 1280w, /img/lineage-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects." loading="lazy" decoding="async">
 <img class="for-light" src="/img/lineage-light-1280.webp" srcset="/img/lineage-light-1280.webp 1280w, /img/lineage-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects." loading="lazy" decoding="async">
 </div>
@@ -365,11 +366,11 @@
       </div>
       <div class="tour-frame" inert>
         <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-timeline-23" aria-label="Enlarge: The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it."><img class="for-dark" src="/img/timeline-dark-1280.webp" srcset="/img/timeline-dark-1280.webp 1280w, /img/timeline-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-timeline-24" aria-label="Enlarge: The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it."><img class="for-dark" src="/img/timeline-dark-1280.webp" srcset="/img/timeline-dark-1280.webp 1280w, /img/timeline-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it." loading="lazy" decoding="async">
 <img class="for-light" src="/img/timeline-light-1280.webp" srcset="/img/timeline-light-1280.webp 1280w, /img/timeline-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-timeline-23" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-timeline-23" popovertargetaction="hide">Close</button>
+<div id="zoom-timeline-24" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-timeline-24" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/timeline-dark-1280.webp" srcset="/img/timeline-dark-1280.webp 1280w, /img/timeline-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it." loading="lazy" decoding="async">
 <img class="for-light" src="/img/timeline-light-1280.webp" srcset="/img/timeline-light-1280.webp 1280w, /img/timeline-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it." loading="lazy" decoding="async">
 </div>
@@ -377,11 +378,11 @@
       </div>
       <div class="tour-frame" inert>
         <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-changes-24" aria-label="Enlarge: The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date."><img class="for-dark" src="/img/changes-dark-1280.webp" srcset="/img/changes-dark-1280.webp 1280w, /img/changes-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-changes-25" aria-label="Enlarge: The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date."><img class="for-dark" src="/img/changes-dark-1280.webp" srcset="/img/changes-dark-1280.webp 1280w, /img/changes-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date." loading="lazy" decoding="async">
 <img class="for-light" src="/img/changes-light-1280.webp" srcset="/img/changes-light-1280.webp 1280w, /img/changes-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-changes-24" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-changes-24" popovertargetaction="hide">Close</button>
+<div id="zoom-changes-25" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-changes-25" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/changes-dark-1280.webp" srcset="/img/changes-dark-1280.webp 1280w, /img/changes-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date." loading="lazy" decoding="async">
 <img class="for-light" src="/img/changes-light-1280.webp" srcset="/img/changes-light-1280.webp 1280w, /img/changes-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date." loading="lazy" decoding="async">
 </div>
@@ -389,11 +390,11 @@
       </div>
       <div class="tour-frame" inert>
         <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-health-25" aria-label="Enlarge: The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names."><img class="for-dark" src="/img/health-dark-1280.webp" srcset="/img/health-dark-1280.webp 1280w, /img/health-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-health-26" aria-label="Enlarge: The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names."><img class="for-dark" src="/img/health-dark-1280.webp" srcset="/img/health-dark-1280.webp 1280w, /img/health-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names." loading="lazy" decoding="async">
 <img class="for-light" src="/img/health-light-1280.webp" srcset="/img/health-light-1280.webp 1280w, /img/health-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-health-25" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-health-25" popovertargetaction="hide">Close</button>
+<div id="zoom-health-26" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-health-26" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/health-dark-1280.webp" srcset="/img/health-dark-1280.webp 1280w, /img/health-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names." loading="lazy" decoding="async">
 <img class="for-light" src="/img/health-light-1280.webp" srcset="/img/health-light-1280.webp 1280w, /img/health-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names." loading="lazy" decoding="async">
 </div>
@@ -401,11 +402,11 @@
       </div>
       <div class="tour-frame" inert>
         <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-manifest-26" aria-label="Enlarge: The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them."><img class="for-dark" src="/img/manifest-dark-1280.webp" srcset="/img/manifest-dark-1280.webp 1280w, /img/manifest-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-manifest-27" aria-label="Enlarge: The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them."><img class="for-dark" src="/img/manifest-dark-1280.webp" srcset="/img/manifest-dark-1280.webp 1280w, /img/manifest-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them." loading="lazy" decoding="async">
 <img class="for-light" src="/img/manifest-light-1280.webp" srcset="/img/manifest-light-1280.webp 1280w, /img/manifest-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-manifest-26" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-manifest-26" popovertargetaction="hide">Close</button>
+<div id="zoom-manifest-27" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-manifest-27" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/manifest-dark-1280.webp" srcset="/img/manifest-dark-1280.webp 1280w, /img/manifest-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them." loading="lazy" decoding="async">
 <img class="for-light" src="/img/manifest-light-1280.webp" srcset="/img/manifest-light-1280.webp 1280w, /img/manifest-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them." loading="lazy" decoding="async">
 </div>
@@ -413,11 +414,11 @@
       </div>
       <div class="tour-frame" inert>
         <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-search-kind-27" aria-label="Enlarge: Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size."><img class="for-dark" src="/img/search-kind-dark-1280.webp" srcset="/img/search-kind-dark-1280.webp 1280w, /img/search-kind-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-search-kind-28" aria-label="Enlarge: Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size."><img class="for-dark" src="/img/search-kind-dark-1280.webp" srcset="/img/search-kind-dark-1280.webp 1280w, /img/search-kind-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async">
 <img class="for-light" src="/img/search-kind-light-1280.webp" srcset="/img/search-kind-light-1280.webp 1280w, /img/search-kind-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-search-kind-27" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-search-kind-27" popovertargetaction="hide">Close</button>
+<div id="zoom-search-kind-28" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-search-kind-28" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/search-kind-dark-1280.webp" srcset="/img/search-kind-dark-1280.webp 1280w, /img/search-kind-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async">
 <img class="for-light" src="/img/search-kind-light-1280.webp" srcset="/img/search-kind-light-1280.webp 1280w, /img/search-kind-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async">
 </div>
@@ -425,11 +426,11 @@
       </div>
       <div class="tour-frame" inert>
         <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-dataset-28" aria-label="Enlarge: A Stata dataset in frds, with each variable's label and statistics in the schema panel."><img class="for-dark" src="/img/dataset-dark-1280.webp" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata dataset in frds, with each variable's label and statistics in the schema panel." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-dataset-29" aria-label="Enlarge: A Stata dataset in frds, with each variable's label and statistics in the schema panel."><img class="for-dark" src="/img/dataset-dark-1280.webp" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata dataset in frds, with each variable's label and statistics in the schema panel." loading="lazy" decoding="async">
 <img class="for-light" src="/img/dataset-light-1280.webp" srcset="/img/dataset-light-1280.webp 1280w, /img/dataset-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata dataset in frds, with each variable's label and statistics in the schema panel." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-dataset-28" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-dataset-28" popovertargetaction="hide">Close</button>
+<div id="zoom-dataset-29" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-dataset-29" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/dataset-dark-1280.webp" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Stata dataset in frds, with each variable's label and statistics in the schema panel." loading="lazy" decoding="async">
 <img class="for-light" src="/img/dataset-light-1280.webp" srcset="/img/dataset-light-1280.webp 1280w, /img/dataset-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Stata dataset in frds, with each variable's label and statistics in the schema panel." loading="lazy" decoding="async">
 </div>
@@ -437,11 +438,11 @@
       </div>
       <div class="tour-frame" inert>
         <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-script-29" aria-label="Enlarge: A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets."><img class="for-dark" src="/img/script-dark-1280.webp" srcset="/img/script-dark-1280.webp 1280w, /img/script-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-script-30" aria-label="Enlarge: A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets."><img class="for-dark" src="/img/script-dark-1280.webp" srcset="/img/script-dark-1280.webp 1280w, /img/script-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async">
 <img class="for-light" src="/img/script-light-1280.webp" srcset="/img/script-light-1280.webp 1280w, /img/script-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-script-29" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-script-29" popovertargetaction="hide">Close</button>
+<div id="zoom-script-30" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-script-30" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/script-dark-1280.webp" srcset="/img/script-dark-1280.webp 1280w, /img/script-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async">
 <img class="for-light" src="/img/script-light-1280.webp" srcset="/img/script-light-1280.webp 1280w, /img/script-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async">
 </div>
@@ -449,11 +450,11 @@
       </div>
       <div class="tour-frame" inert>
         <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-margin-30" aria-label="Enlarge: A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values."><img class="for-dark" src="/img/margin-dark-1280.webp" srcset="/img/margin-dark-1280.webp 1280w, /img/margin-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-margin-31" aria-label="Enlarge: A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values."><img class="for-dark" src="/img/margin-dark-1280.webp" srcset="/img/margin-dark-1280.webp 1280w, /img/margin-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values." loading="lazy" decoding="async">
 <img class="for-light" src="/img/margin-light-1280.webp" srcset="/img/margin-light-1280.webp 1280w, /img/margin-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-margin-30" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-margin-30" popovertargetaction="hide">Close</button>
+<div id="zoom-margin-31" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-margin-31" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/margin-dark-1280.webp" srcset="/img/margin-dark-1280.webp 1280w, /img/margin-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values." loading="lazy" decoding="async">
 <img class="for-light" src="/img/margin-light-1280.webp" srcset="/img/margin-light-1280.webp 1280w, /img/margin-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values." loading="lazy" decoding="async">
 </div>
@@ -461,11 +462,11 @@
       </div>
       <div class="tour-frame" inert>
         <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-query-31" aria-label="Enlarge: The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once."><img class="for-dark" src="/img/query-dark-1280.webp" srcset="/img/query-dark-1280.webp 1280w, /img/query-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-query-32" aria-label="Enlarge: The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once."><img class="for-dark" src="/img/query-dark-1280.webp" srcset="/img/query-dark-1280.webp 1280w, /img/query-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once." loading="lazy" decoding="async">
 <img class="for-light" src="/img/query-light-1280.webp" srcset="/img/query-light-1280.webp 1280w, /img/query-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-query-31" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-query-31" popovertargetaction="hide">Close</button>
+<div id="zoom-query-32" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-query-32" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/query-dark-1280.webp" srcset="/img/query-dark-1280.webp 1280w, /img/query-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once." loading="lazy" decoding="async">
 <img class="for-light" src="/img/query-light-1280.webp" srcset="/img/query-light-1280.webp 1280w, /img/query-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once." loading="lazy" decoding="async">
 </div>
@@ -473,11 +474,11 @@
       </div>
       <div class="tour-frame" inert>
         <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-latex-32" aria-label="Enlarge: The LaTeX source of a paper in frds, with the tables and figure it includes."><img class="for-dark" src="/img/latex-dark-1280.webp" srcset="/img/latex-dark-1280.webp 1280w, /img/latex-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-latex-33" aria-label="Enlarge: The LaTeX source of a paper in frds, with the tables and figure it includes."><img class="for-dark" src="/img/latex-dark-1280.webp" srcset="/img/latex-dark-1280.webp 1280w, /img/latex-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async">
 <img class="for-light" src="/img/latex-light-1280.webp" srcset="/img/latex-light-1280.webp 1280w, /img/latex-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-latex-32" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-latex-32" popovertargetaction="hide">Close</button>
+<div id="zoom-latex-33" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-latex-33" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/latex-dark-1280.webp" srcset="/img/latex-dark-1280.webp 1280w, /img/latex-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async">
 <img class="for-light" src="/img/latex-light-1280.webp" srcset="/img/latex-light-1280.webp 1280w, /img/latex-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async">
 </div>

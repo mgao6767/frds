@@ -78,7 +78,7 @@
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Guide</a><span>Datasets and queries</span></nav>
     <article class="prose">
 <h1>Datasets and queries</h1>
-<p class="lead">This page covers opening a dataset, filtering and sorting it, the schema panel, the Query tab and large files.</p>
+<p class="lead">This page covers opening a dataset, filtering and sorting it, the schema panel, following a value through the project, the Query tab and large files.</p>
 <figure class="shot"><div class="shot">
 <button class="shot-open" type="button" popovertarget="zoom-dataset-3" aria-label="Enlarge: A Stata dataset open in frds, with the schema panel on the right."><img class="for-dark" src="/img/dataset-dark-1280.webp" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata dataset open in frds, with the schema panel on the right." loading="lazy" decoding="async">
 <img class="for-light" src="/img/dataset-light-1280.webp" srcset="/img/dataset-light-1280.webp 1280w, /img/dataset-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata dataset open in frds, with the schema panel on the right." loading="lazy" decoding="async"></button>
@@ -93,29 +93,42 @@
 <h2 id="opening-a-dataset">Opening a dataset</h2>
 <p>Click a data file to open it in the grid. These formats open the same way:</p>
 <ul>
-  <li>CSV and TSV, JSON, Parquet and Feather, and CSV, TSV and JSON compressed with gzip or zstd (.csv.gz)</li>
+  <li>CSV and TSV, JSON Lines, Parquet, Feather and Arrow (.arrow and .arrows), and CSV, TSV and JSON compressed with gzip or zstd (.csv.gz)</li>
   <li>Stata (.dta), SPSS (.sav and .zsav) and SAS (.sas7bdat and .xpt)</li>
   <li>R (.rds, .RData and .rda): data frames, tibbles and data.tables, matrices and vectors, without R installed</li>
-  <li>Excel</li>
+  <li>Excel, with a workbook's sheets as tabs below the rows</li>
 </ul>
+<p>A .json file opens as text. Query can still read it as a table.</p>
 <p>Files with millions of rows open too: the grid fetches only the rows on screen.</p>
 <h3>How files are read</h3>
 <ul>
   <li>Stata, SPSS, SAS and R dates and missing values are read as such.</li>
+  <li>Stata and SPSS values that have a label are shown as it. <strong>Hide value labels</strong> shows the values themselves. Filters use the values either way.</li>
   <li>R factors show their labels.</li>
   <li>An .RData file with several objects shows its largest data frame and names the rest.</li>
 </ul>
 <p>Messy CSV files still open:</p>
 <ul>
   <li>A column that turns to text halfway down is read as text.</li>
+  <li>Numbers with a decimal comma (<code>3,50</code>), or with <code>.</code> or <code>NA</code> for missing, are read as numbers when the file is small enough to load, and a note says so.</li>
   <li>Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.</li>
 </ul>
 
 <h2 id="filter-and-sort">Filter and sort</h2>
 <ul>
   <li>To show only the rows that match, type a SQL condition in the filter box, such as <code>ret &gt; 0.05 AND ticker = 'IBM'</code>.</li>
+  <li>Or right-click a cell and choose to keep only the rows with its value, or to leave them out. A click on one of the schema panel's most common values keeps only its rows. frds writes the condition in the filter box, where you can change it.</li>
   <li>To sort, click a column header.</li>
 </ul>
+<p>On a large file, the cell's menu says how much a filter would read before you choose it. While a filter or sort runs, frds says how long it has taken. You can stop it, or use other tabs meanwhile.</p>
+
+<h2 id="freeze-and-hide-columns">Freeze and hide columns</h2>
+<p>Right-click a column's header:</p>
+<ul>
+  <li><strong>Freeze columns up to</strong> keeps that column, and those before it, in place while the rest scroll.</li>
+  <li><strong>Hide</strong> puts the column out of view. A note in the grid's corner says how many are hidden; click it to show them all.</li>
+</ul>
+<p>The file is not changed. Query results do the same.</p>
 
 <h2 id="the-schema-panel">The schema panel</h2>
 <p>The schema panel lists:</p>
@@ -123,10 +136,31 @@
   <li>each column's type, missing values, unique count, summary statistics and most common values</li>
   <li>the variable labels of Stata, SPSS and SAS files</li>
 </ul>
+<p>With a filter on, the statistics and most common values are of the rows shown. <strong>Describe the whole file</strong> goes back to all of them.</p>
 <p><strong>View ▸ Toggle Schema Panel</strong> shows or hides it.</p>
 <p>Statistics are worked out in the background: first, on every processor core, for the file you are looking at, and quietly for the other open files.</p>
 <h3>Scripts that create or use the dataset</h3>
 <p>Above the grid, frds lists the scripts that create the dataset and the scripts that use it. Expand a column to see the script lines that mention it.</p>
+
+<h2 id="follow">Follow a value through the project</h2>
+<p>To see where a firm or a date is in your project, and where it is no longer found, right-click a cell with it and choose <strong>Follow</strong>. frds looks for the value in the project's datasets that have the column, inputs before what is made from them:</p>
+<figure class="shot"><div class="shot">
+<button class="shot-open" type="button" popovertarget="zoom-follow-4" aria-label="Enlarge: One firm followed through a project's datasets: how many rows each has, the first and last year among them, and the datasets without it."><img class="for-dark" src="/img/follow-dark-1280.webp" srcset="/img/follow-dark-1280.webp 1280w, /img/follow-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="One firm followed through a project's datasets: how many rows each has, the first and last year among them, and the datasets without it." loading="lazy" decoding="async">
+<img class="for-light" src="/img/follow-light-1280.webp" srcset="/img/follow-light-1280.webp 1280w, /img/follow-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="One firm followed through a project's datasets: how many rows each has, the first and last year among them, and the datasets without it." loading="lazy" decoding="async"></button>
+<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
+<div id="zoom-follow-4" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-follow-4" popovertargetaction="hide">Close</button>
+<img class="for-dark" src="/img/follow-dark-1280.webp" srcset="/img/follow-dark-1280.webp 1280w, /img/follow-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="One firm followed through a project's datasets: how many rows each has, the first and last year among them, and the datasets without it." loading="lazy" decoding="async">
+<img class="for-light" src="/img/follow-light-1280.webp" srcset="/img/follow-light-1280.webp 1280w, /img/follow-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="One firm followed through a project's datasets: how many rows each has, the first and last year among them, and the datasets without it." loading="lazy" decoding="async">
+</div>
+</div></figure>
+<ul>
+  <li>Each dataset shows how many rows have the value, and the first and last date among them. Open it filtered to those rows.</li>
+  <li>Where the value is no longer found, frds names the script that made that dataset and opens it at the line. A sample filter may have dropped it on purpose; that is for you to judge.</li>
+  <li>A code kept as text in one file and as a number in another (<code>001004</code> and <code>1004</code>) is matched.</li>
+  <li>Where a dataset names the column otherwise, choose the column to look in.</li>
+</ul>
+<p>Large files are read only when you ask, and files only in the cloud are not read. You can stop at any time and keep what was found.</p>
 
 <h2 id="the-query-tab">The Query tab</h2>
 <p>The Query tab runs DuckDB SQL over the project's files. It is for reading and summarising data, one query at a time.</p>
@@ -140,11 +174,11 @@ SELECT firm_id, fyear, count(*) AS rows
 FROM 'data/raw/firm_financials.dta'
 GROUP BY ALL HAVING count(*) &gt; 1</code></pre>
 <figure class="shot"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-query-4" aria-label="Enlarge: The Query tab checking whether firm and year are unique in a Stata file."><img class="for-dark" src="/img/query-dark-1280.webp" srcset="/img/query-dark-1280.webp 1280w, /img/query-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Query tab checking whether firm and year are unique in a Stata file." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-query-5" aria-label="Enlarge: The Query tab checking whether firm and year are unique in a Stata file."><img class="for-dark" src="/img/query-dark-1280.webp" srcset="/img/query-dark-1280.webp 1280w, /img/query-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Query tab checking whether firm and year are unique in a Stata file." loading="lazy" decoding="async">
 <img class="for-light" src="/img/query-light-1280.webp" srcset="/img/query-light-1280.webp 1280w, /img/query-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Query tab checking whether firm and year are unique in a Stata file." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-query-4" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-query-4" popovertargetaction="hide">Close</button>
+<div id="zoom-query-5" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-query-5" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/query-dark-1280.webp" srcset="/img/query-dark-1280.webp 1280w, /img/query-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Query tab checking whether firm and year are unique in a Stata file." loading="lazy" decoding="async">
 <img class="for-light" src="/img/query-light-1280.webp" srcset="/img/query-light-1280.webp 1280w, /img/query-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Query tab checking whether firm and year are unique in a Stata file." loading="lazy" decoding="async">
 </div>
@@ -185,7 +219,7 @@ GROUP BY ALL HAVING count(*) &gt; 1</code></pre>
     </article>
     <nav class="pager" aria-label="Previous and next page"><a class="prev" href="/docs/search"><small>Previous</small>Search</a><a class="next" href="/docs/lineage"><small>Next</small>Lineage and go to definition</a></nav>
   </main>
-  <aside class="docs-toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#opening-a-dataset">Opening a dataset</a></li><li><a href="#filter-and-sort">Filter and sort</a></li><li><a href="#the-schema-panel">The schema panel</a></li><li><a href="#the-query-tab">The Query tab</a></li><li><a href="#large-files">Large files</a></li></ul></aside>
+  <aside class="docs-toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#opening-a-dataset">Opening a dataset</a></li><li><a href="#filter-and-sort">Filter and sort</a></li><li><a href="#freeze-and-hide-columns">Freeze and hide columns</a></li><li><a href="#the-schema-panel">The schema panel</a></li><li><a href="#follow">Follow a value through the project</a></li><li><a href="#the-query-tab">The Query tab</a></li><li><a href="#large-files">Large files</a></li></ul></aside>
 </div>
 
 <footer class="site-footer">

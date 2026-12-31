@@ -1,1 +1,1 @@
-{"version":"3.2.1","note":"Fixes: a closed PDF frees its memory, files with [ or * in their names open, and Lineage reads more of Stata, SAS, R and Python."}
+{"version":"3.3.0","note":"Filter by clicking, see statistics for the rows shown, and follow a value across datasets. Windows installers are now signed."}
