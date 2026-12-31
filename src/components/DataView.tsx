@@ -164,7 +164,12 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   takeCell.current = () => {
     const c = takePendingCell(path);
     if (!c) return;
-    if (viewKey.current) apply("", null);
+    // The rows it is in, with no filter over them nor its words left in the box as if it still held.
+    setMode("rows");
+    if (viewKey.current) {
+      setFilter("");
+      apply("", null);
+    }
     setGoTo({ ...c, nonce: Date.now() });
   };
   // A filter asked for by a plugin: typed into the filter box and applied.
@@ -338,6 +343,8 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
     before.current = null;
     // A cell shown for a panel is a row of the file, not of the new view.
     setGoTo(null);
+    // Nor is a column picked in the schema gone back to: the new view's grid would scroll to it again.
+    setShowColumn(null);
     setViewError(null);
     setRest(false);
     const old = viewKey.current;
@@ -636,7 +643,10 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
               tabs={tabs}
               showCell={(row, column) => {
                 // Rows are counted in the file; a filtered or sorted view is cleared first.
-                if (view) apply("", null);
+                if (view) {
+                  setFilter("");
+                  apply("", null);
+                }
                 setGoTo({ row, column, nonce: Date.now() });
               }}
             />

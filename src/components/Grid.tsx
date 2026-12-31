@@ -419,6 +419,8 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
           kind: GridCellKind.Text,
           data: "",
           displayData: "·",
+          // Copied as nothing: the mark is how a missing value is shown, not what the cell holds.
+          copyData: "",
           allowOverlay: !!onCellEdit,
           readonly: !onCellEdit,
           themeOverride: { textDark: dark ? "#7d7d7d" : "#9a9a9a" },
@@ -430,6 +432,7 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
           kind: GridCellKind.Text,
           data: "",
           displayData: '""',
+          copyData: "",
           allowOverlay: !!onCellEdit,
           readonly: !onCellEdit,
           themeOverride: { textDark: dark ? "#7d7d7d" : "#9a9a9a" },
