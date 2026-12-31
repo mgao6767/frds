@@ -41,7 +41,7 @@ pub struct Forest {
     pub features: usize,
 }
 
-const EULER: f64 = 0.577_215_664_901_532_9;
+const EULER: f64 = std::f64::consts::EULER_GAMMA;
 
 /// The average path length of an unsuccessful search in a binary search tree of n points.
 pub fn c(n: usize) -> f64 {

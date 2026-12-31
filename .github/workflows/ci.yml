@@ -146,6 +146,14 @@ jobs:
         working-directory: crates/match
         run: cargo test --release && cargo clippy --all-targets --release -- -D warnings
 
+      # Clippy in the app does not look into the crates it depends on by path. Once, on Linux: the code is the same everywhere.
+      - name: Clippy for frds Pro's crates
+        if: runner.os == 'Linux'
+        run: |
+          for crate in pro/engine pro/compare pro/connect pro/literature; do
+            (cd "$crate" && cargo clippy --all-targets -- -D warnings)
+          done
+
       # The same profile as the tests, so the bundled DuckDB (C++, the slowest
       # part of the build) is compiled once, not twice.
       - name: Clippy

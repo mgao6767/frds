@@ -451,9 +451,9 @@ fn zsav_bytecode<R: Read>(r: &mut Reader<R>) -> Result<Vec<u8>> {
     // The blocks follow the 24-byte header; read up to the trailer.
     let mut rest = Vec::new();
     r.inner.read_to_end(&mut rest)?;
-    let start = zheader + 24;
-    let trailer = rest.get((ztrailer - start) as usize..).ok_or_else(|| bad("bad zsav trailer"))?;
-    let get = |at: usize, n: usize| -> Result<&[u8]> { trailer.get(at..at + n).ok_or_else(|| bad("bad zsav trailer")) };
+    let start = zheader.checked_add(24).ok_or_else(|| bad("bad zsav trailer"))?;
+    let trailer = ztrailer.checked_sub(start).and_then(|at| rest.get(at as usize..)).ok_or_else(|| bad("bad zsav trailer"))?;
+    let get = |at: usize, n: usize| -> Result<&[u8]> { at.checked_add(n).and_then(|end| trailer.get(at..end)).ok_or_else(|| bad("bad zsav trailer")) };
     let le = r.little;
     let int = |b: &[u8]| -> i64 {
         let mut v = 0i64;
@@ -470,13 +470,19 @@ fn zsav_bytecode<R: Read>(r: &mut Reader<R>) -> Result<Vec<u8>> {
     };
     let blocks = int(get(20, 4)?) as usize;
     let mut out = Vec::new();
+    // Each block follows the one before, so none is listed twice, and unpacks to no more than its entry says:
+    // a small file cannot ask for more memory than its blocks hold.
+    let mut after = 0usize;
     for k in 0..blocks {
-        let e = 24 + k * 24;
+        let e = k.checked_mul(24).and_then(|x| x.checked_add(24)).ok_or_else(|| bad("bad zsav trailer"))?;
         let offset = int(get(e + 8, 8)?) as u64;
-        let size = int(get(e + 20, 4)?) as usize;
-        let from = (offset - start) as usize;
-        let data = rest.get(from..from + size).ok_or_else(|| bad("bad zsav block"))?;
-        flate2::read::ZlibDecoder::new(data).read_to_end(&mut out)?;
+        let unpacked = int(get(e + 16, 4)?) as u32 as u64;
+        let size = int(get(e + 20, 4)?) as u32 as usize;
+        let from = offset.checked_sub(start).map(|x| x as usize).filter(|&x| x >= after).ok_or_else(|| bad("bad zsav block"))?;
+        let end = from.checked_add(size).ok_or_else(|| bad("bad zsav block"))?;
+        let data = rest.get(from..end).ok_or_else(|| bad("bad zsav block"))?;
+        after = end;
+        flate2::read::ZlibDecoder::new(data).take(unpacked).read_to_end(&mut out)?;
     }
     Ok(out)
 }
