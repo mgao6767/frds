@@ -382,7 +382,12 @@ impl Env {
                 if let Some(base) = recv.strip_suffix(".parents") {
                     let (mut v, p) = self.eval(base)?;
                     for _ in 0..=i.parse::<usize>().ok()? {
-                        v = dirname(&v);
+                        let up = dirname(&v);
+                        // At the top: further parents are the same.
+                        if up == v {
+                            break;
+                        }
+                        v = up;
                     }
                     return Some((v, p));
                 }
@@ -403,7 +408,11 @@ impl Env {
                 let base = recv.strip_suffix(".parents")?;
                 let (mut v, p) = self.eval(base)?;
                 for _ in 0..=i.parse::<usize>().ok()? {
-                    v = dirname(&v);
+                    let up = dirname(&v);
+                    if up == v {
+                        break;
+                    }
+                    v = up;
                 }
                 Some((v, p))
             }
@@ -928,7 +937,8 @@ fn formatted(value: &str, spec: Option<&str>) -> String {
     let Some(spec) = spec else { return value.to_string() };
     if let (Some(width), Ok(n)) = (spec.strip_suffix('d'), value.parse::<i64>()) {
         let zero = width.starts_with('0');
-        if let Ok(w) = width.trim_start_matches('0').parse::<usize>() {
+        // A file name's number is padded to a few places; a width of millions is not one.
+        if let Some(w) = width.trim_start_matches('0').parse::<usize>().ok().filter(|w| *w <= 64) {
             return if zero { format!("{n:0w$}") } else { format!("{n:w$}") };
         }
         return n.to_string();

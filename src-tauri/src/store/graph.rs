@@ -176,7 +176,14 @@ fn stale_outputs(nodes: &[GraphNode], writes: &[(String, String)], reads: &[(Str
     }
     // What a script reads of its own making (a file saved, then merged back) came of the same run: no input.
     let own: HashSet<(&str, &str)> = writes.iter().map(|(s, f)| (s.as_str(), f.as_str())).collect();
-    let inputs = |script: &str| -> Vec<&str> { reads.iter().filter(|(f, s)| s == script && !own.contains(&(script, f.as_str()))).map(|(f, _)| f.as_str()).collect() };
+    // Each script's inputs gathered once: asked for with every file written, and again each round upstream.
+    let mut read_by: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (f, s) in reads {
+        if !own.contains(&(s.as_str(), f.as_str())) {
+            read_by.entry(s.as_str()).or_default().push(f.as_str());
+        }
+    }
+    let inputs = |script: &str| -> Vec<&str> { read_by.get(script).cloned().unwrap_or_default() };
     let mut out: HashMap<&str, Stale> = HashMap::new();
     for (script, file) in writes {
         let Some(&made) = time.get(file.as_str()) else { continue };

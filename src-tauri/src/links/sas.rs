@@ -850,11 +850,15 @@ fn sql(p: &mut Program, stmt: &str, line: u32) {
         let v = p.dataset(&c[2]);
         p.push(access, line, v);
     }
-    // FROM a.b x, c.d y
-    let lower = stmt.to_lowercase();
-    if let Some(at) = lower.find(" from ") {
-        let rest = &stmt[at + 6..];
-        let end = ["where", "group", "order", "having", "join", "left", "inner", "union", "on "].iter().filter_map(|k| rest.to_lowercase().find(k)).min().unwrap_or(rest.len());
+    // FROM a.b x, c.d y: the tables after the first, up to the word that ends the list (a whole word, so
+    // not the `order` of `raw.orders` or the `on` of `region`), found in the statement as written.
+    static FROM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static END: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let from = FROM.get_or_init(|| regex::Regex::new(r"(?i)\bfrom\s").unwrap());
+    let ends = END.get_or_init(|| regex::Regex::new(r"(?i)(?:^|[\s)])(?:where|group|order|having|join|left|inner|union|on)(?:\s|$)").unwrap());
+    if let Some(m) = from.find(stmt) {
+        let rest = &stmt[m.end()..];
+        let end = ends.find(rest).map_or(rest.len(), |e| e.start());
         for item in rest[..end].split(',').skip(1) {
             if let Some(name) = item.split_whitespace().next() {
                 let v = p.dataset(name);
@@ -870,6 +874,18 @@ mod tests {
 
     fn found(src: &str) -> Vec<(Access, String, bool)> {
         extract(src).into_iter().map(|r| (r.access, r.target, r.partial)).collect()
+    }
+
+    /// A table after a comma is read whatever the names before it: `orders` holds "order" and `region r` holds "on ",
+    /// the words that end the list, and a FROM may end its line.
+    #[test]
+    fn sql_reads_every_table_of_a_from_list() {
+        let read = |src: &str| -> Vec<String> { extract(src).into_iter().filter(|r| r.access == Access::Read).map(|r| r.target).collect() };
+        let names = |src: &str| read(src).iter().map(|t| t.rsplit('/').next().unwrap().to_string()).collect::<Vec<_>>();
+        let lib = "libname raw \"/p/raw\";\n";
+        assert_eq!(names(&format!("{lib}proc sql; create table t as select * from raw.orders o, raw.items i where o.id = i.id; quit;")), ["orders.sas7bdat", "items.sas7bdat"]);
+        assert_eq!(names(&format!("{lib}proc sql; create table t as select * from raw.region r, raw.sales s order by 1; quit;")), ["region.sas7bdat", "sales.sas7bdat"]);
+        assert_eq!(names(&format!("{lib}proc sql; create table t as select * from\n  raw.a x,\n  raw.b y; quit;")), ["a.sas7bdat", "b.sas7bdat"]);
     }
 
     #[test]

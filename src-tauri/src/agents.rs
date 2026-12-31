@@ -454,6 +454,10 @@ fn impact(g: &ProjectGraph, p: &Path, rel: &dyn Fn(&str) -> String) -> Value {
 /// that does not exist yet (an output no script has made) is taken as named, inside the project's first folder.
 fn resolve(s: &App, folders: &[String], given: &str) -> std::result::Result<PathBuf, String> {
     let p = Path::new(given);
+    // A share that is not part of the project is refused before the disk is asked about it: asking would reach for the share.
+    if crate::links::on_network(p) && !folders.iter().any(|f| crate::links::is_under(p, Path::new(f))) {
+        return Err(outside(given));
+    }
     // With several folders frds names each path by its folder (`relative`): that name is taken back here.
     let tries: Vec<PathBuf> = if p.is_absolute() { vec![p.to_path_buf()] } else { named(folders, p).into_iter().chain(folders.iter().map(|f| Path::new(f).join(p))).collect() };
     for t in &tries {

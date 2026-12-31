@@ -189,7 +189,9 @@ pub(crate) fn resolve_noted(p: &Project, machine: Option<&Machine>) -> (HashMap<
         })
         .collect();
     order.sort_by_key(|o| std::cmp::Reverse(o.0));
-    let mut reached: HashSet<PathBuf> = HashSet::new();
+    // By the path as `same_path` knows it (case and separators folded), so each is looked up at once rather than
+    // compared with every other: thousands of do-files were otherwise millions of comparisons.
+    let mut reached_keys: HashSet<Vec<String>> = HashSet::new();
     // The lines of Stata and of SAS code in notebooks and Quarto documents, whose links take the
     // globals and names filled in below (and links of their other languages do not).
     let mut stata_lines: HashSet<(PathBuf, u32)> = HashSet::new();
@@ -219,7 +221,7 @@ pub(crate) fn resolve_noted(p: &Project, machine: Option<&Machine>) -> (HashMap<
         };
         for (lang, src) in pieces {
             if lang == Language::Stata {
-                if reached.iter().any(|r| super::same_path(r, f)) {
+                if reached_keys.contains(&super::fold(f)) {
                     continue;
                 }
                 // Run as if conditions frds cannot decide hold (`if "`c(username)'" == ...`), then as
@@ -244,7 +246,7 @@ pub(crate) fn resolve_noted(p: &Project, machine: Option<&Machine>) -> (HashMap<
                 }
                 // A run cut short at its limits did not read all it reached: those are run on their own too.
                 if whole {
-                    reached.extend(all_entered);
+                    reached_keys.extend(all_entered.iter().map(|p| super::fold(p)));
                 }
             } else if lang == Language::Sas {
                 let include = |target: &str, from: &Path| super::stata::Host::script(p, target, None, from);

@@ -327,7 +327,8 @@ pub fn candidates(r: &FileRef, script: &Path, root: &Path) -> Vec<PathBuf> {
 fn rerooted(target: &str, script: &Path, root: &Path) -> Option<PathBuf> {
     let t = target.replace('\\', "/");
     let path = to_path(&t);
-    if path.parent().is_none_or(|d| d.exists()) || on_network(&path) {
+    // A share is refused before its folder is looked for: asking whether it is there would already reach for it.
+    if on_network(&path) || path.parent().is_none_or(|d| d.exists()) {
         return None;
     }
     let parts: Vec<&str> = t.split('/').filter(|p| !p.is_empty() && *p != "." && !p.ends_with(':')).collect();
