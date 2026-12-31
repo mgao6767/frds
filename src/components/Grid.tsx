@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DataEditor, {
   CompactSelection,
   DataEditorRef,
+  GetCellsThunk,
   GridCell,
   GridSelection,
   GridCellKind,
@@ -16,6 +17,7 @@ import { Column, DatasetInfo, errorMessage, formatBytes, getSettings, isNumeric,
 import { t } from "../i18n";
 import { useZoom, ZoomBadge } from "./zoom";
 import { MenuItem, useContextMenu } from "../shell/ContextMenu";
+import { useProject } from "../shell/project";
 
 // How many leading columns each set of columns keeps in place, while the app is open: a dataset
 // filtered or sorted is another view with the same columns, and keeps them.
@@ -24,6 +26,11 @@ const frozenBy = new Map<string, number>();
 const hiddenBy = new Map<string, Set<string>>();
 
 const PAGE = 500;
+// The most one copy takes: rows past these are left, and said to be.
+const COPY_ROWS = 100_000;
+const COPY_CELLS = 2_000_000;
+// How many rows one read for a copy asks for; the back end gives no more at once.
+const COPY_READ = 10_000;
 
 const textWidth = (chars: number) => Math.min(Math.max(56, chars * 7 + 20), 320);
 
@@ -143,6 +150,7 @@ interface Props {
  */
 export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0, find = NO_WORDS, goTo = null, onRetry, onLost, valueLabels = null, showColumn = null, onFilterValue, filterReads, onFollow }: Props) {
   const menu = useContextMenu();
+  const { notify } = useProject();
   const columnsKey = useMemo(() => info.columns.map((c) => c.name).join("\u0001"), [info]);
   const [frozen, setFrozen] = useState(() => frozenBy.get(columnsKey) ?? 0);
   const freeze = (n: number) => {
@@ -408,12 +416,9 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inks, labelMaps, vis]);
 
-  const getCellContent = useCallback(
-    ([at, row]: Item): GridCell => {
-      const col = vis[at];
-      const page = pages.current.get(Math.floor(row / PAGE));
-      if (!page) return { kind: GridCellKind.Loading, allowOverlay: false };
-      const value = page[row % PAGE]?.[col];
+  // The cell a value of the file's column `col` is shown as.
+  const cellOf = useCallback(
+    (col: number, value: string | null | undefined): GridCell => {
       if (value === null || value === undefined)
         return {
           kind: GridCellKind.Text,
@@ -461,7 +466,64 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
         themeOverride: inks[col],
       };
     },
-    [info, vis, numeric, inks, labelMaps, coloured, dark, onCellEdit],
+    [info, numeric, inks, labelMaps, coloured, dark, onCellEdit],
+  );
+  // A copy asked for with the keys is made as the menu's is, the grid writing the clipboard itself:
+  // that still works once rows had to be read first, when the event's own clipboard has closed.
+  useEffect(() => {
+    const onCopy = (e: ClipboardEvent) => {
+      if (!wrap.current?.contains(document.activeElement)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void grid.current?.emit("copy");
+    };
+    window.addEventListener("copy", onCopy, true);
+    return () => window.removeEventListener("copy", onCopy, true);
+  }, []);
+  const getCellContent = useCallback(
+    ([at, row]: Item): GridCell => {
+      const col = vis[at];
+      const page = pages.current.get(Math.floor(row / PAGE));
+      if (!page) return { kind: GridCellKind.Loading, allowOverlay: false };
+      return cellOf(col, page[row % PAGE]?.[col]);
+    },
+    [vis, cellOf],
+  );
+  // The cells of a selection, for a copy. Rows already read are given at once; rows not yet read
+  // (scrolled past, or never reached by a selection of whole columns) are read first, up to a limit
+  // that is said when it cuts the copy short, where before they were copied as empty cells.
+  const cellsOf = useCallback(
+    (r: Rectangle): readonly (readonly GridCell[])[] | GetCellsThunk => {
+      const end = Math.min(r.y + r.height, info.rowCount);
+      const most = Math.min(COPY_ROWS, Math.max(1, Math.floor(COPY_CELLS / Math.max(1, r.width))));
+      let read = end - r.y <= most;
+      for (let p = Math.floor(r.y / PAGE); read && p <= Math.floor((end - 1) / PAGE); p++) read = pages.current.has(p);
+      const cols = vis.slice(Math.max(0, r.x), r.x + r.width);
+      if (read) {
+        const out: GridCell[][] = [];
+        for (let y = r.y; y < end; y++) {
+          const row = pages.current.get(Math.floor(y / PAGE))?.[y % PAGE];
+          out.push(cols.map((c) => cellOf(c, row?.[c])));
+        }
+        return out;
+      }
+      return async () => {
+        const last = Math.min(end, r.y + most);
+        const out: GridCell[][] = [];
+        try {
+          for (let at = r.y; at < last; at += COPY_READ) {
+            const rows = await readRows(path, at, Math.min(COPY_READ, last - at));
+            for (const row of rows) out.push(cols.map((c) => cellOf(c, row[c])));
+          }
+        } catch (e) {
+          notify(errorMessage(e));
+          return [];
+        }
+        if (last < end) notify(t("data.copiedFirst", last - r.y, end - r.y));
+        return out;
+      };
+    },
+    [info, vis, path, cellOf, notify],
   );
 
   // What a column's menu offers, for the column at the grid's place `col`.
@@ -594,7 +656,7 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
         rowMarkers={onRowsSelected ? "clickable-number" : "number"}
         smoothScrollX
         smoothScrollY
-        getCellsForSelection
+        getCellsForSelection={cellsOf}
         width="100%"
         height="100%"
         theme={dark ? { ...compact(zoom), ...darkTheme } : compact(zoom)}

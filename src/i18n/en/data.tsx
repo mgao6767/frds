@@ -31,6 +31,7 @@ export const data = {
   "data.showAll": "Show all columns",
   "data.hiddenCount": (n: number) => (n === 1 ? "1 column hidden" : `${n} columns hidden`),
   "data.copy": "Copy",
+  "data.copiedFirst": (n: number, of: number) => `Copied the first ${n.toLocaleString("en")} of ${of.toLocaleString("en")} rows selected.`,
   /** A cell's menu and a common value: `value` as shown, shortened if long; null for a missing one. */
   "data.onlyRows": (name: string, value: string | null) => `Only rows where ${name} is ${value ?? "missing"}`,
   "data.leaveOutRows": (name: string, value: string | null) => `Leave out rows where ${name} is ${value ?? "missing"}`,

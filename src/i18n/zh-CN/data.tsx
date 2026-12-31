@@ -24,6 +24,7 @@ export const data: Translation<typeof en> = {
   "data.showAll": "显示所有列",
   "data.hiddenCount": (n) => `已隐藏 ${n} 列`,
   "data.copy": "复制",
+  "data.copiedFirst": (n, of) => `已复制所选 ${of.toLocaleString("en")} 行中的前 ${n.toLocaleString("en")} 行。`,
   "data.onlyRows": (name, value) => (value === null ? `仅保留 ${name} 缺失的行` : `仅保留 ${name} 为 ${value} 的行`),
   "data.leaveOutRows": (name, value) => (value === null ? `排除 ${name} 缺失的行` : `排除 ${name} 为 ${value} 的行`),
   "data.follow": (name, value) => `在项目中追踪 ${name} ${value}`,
