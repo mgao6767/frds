@@ -42,6 +42,23 @@ pub type ValueLabels = Vec<(String, Vec<(String, String)>)>;
 pub(crate) const MOST_VALUE_LABELS: usize = 5_000;
 
 /// A labelled number as the key its label is found by: whole numbers without a fraction.
+/// The next `n` bytes of a file. A length a damaged file claims and does not have is an error, never room
+/// made for it first: memory that cannot be had ends frds, which no reader's care for panics can stop.
+pub(crate) fn read_n(r: &mut impl std::io::Read, n: usize) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    if n <= 1 << 16 {
+        let mut buf = vec![0; n];
+        r.read_exact(&mut buf)?;
+        return Ok(buf);
+    }
+    let mut buf = Vec::new();
+    r.take(n as u64).read_to_end(&mut buf)?;
+    if buf.len() != n {
+        return Err(std::io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(buf)
+}
+
 pub(crate) fn value_key(n: f64) -> String {
     if n.fract() == 0.0 && n.abs() < 1e15 {
         (n as i64).to_string()
@@ -144,6 +161,17 @@ fn read_with_duckdb(path: &Path, format: Format, duck: &Connection) -> Result<Da
 pub(crate) mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    /// A length the file does not have is an error, with no room made for it first.
+    #[test]
+    fn a_claimed_length_is_not_room_asked_for() {
+        let ten = [7u8; 10];
+        assert_eq!(read_n(&mut &ten[..], 10).unwrap(), ten);
+        assert!(read_n(&mut &ten[..], 11).is_err());
+        assert!(read_n(&mut &ten[..], 1 << 46).is_err());
+        let big = vec![1u8; (1 << 16) + 5];
+        assert_eq!(read_n(&mut &big[..], big.len()).unwrap().len(), big.len());
+    }
 
     pub fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join(name)

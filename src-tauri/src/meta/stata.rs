@@ -27,9 +27,7 @@ struct Reader<R> {
 
 impl<R: Read + Seek> Reader<R> {
     fn bytes(&mut self, n: usize) -> Result<Vec<u8>> {
-        let mut buf = vec![0; n];
-        self.inner.read_exact(&mut buf)?;
-        Ok(buf)
+        Ok(super::read_n(&mut self.inner, n)?)
     }
 
     fn expect(&mut self, tag: &str) -> Result<()> {
@@ -240,7 +238,8 @@ fn header_xml<R: Read + Seek>(r: &mut Reader<R>) -> Result<Header> {
 
     r.seek(map[2])?;
     r.expect("<variable_types>")?;
-    let mut types = Vec::with_capacity(k);
+    // Room as the types are read: the count is the file's claim.
+    let mut types = Vec::with_capacity(k.min(1 << 16));
     for _ in 0..k {
         types.push(Ty::new(r.uint(2)?));
     }
@@ -445,6 +444,10 @@ pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
     let strls = strls_of(&mut r, &h)?;
     r.seek(h.data)?;
     let width: usize = h.types.iter().map(|t| t.width()).sum();
+    // Rows that take no bytes would be read for ever, the file never ending them.
+    if width == 0 {
+        return Ok(());
+    }
     let mut record = vec![0u8; width];
     let mut values = Vec::with_capacity(h.types.len());
     for _ in 0..h.rows {

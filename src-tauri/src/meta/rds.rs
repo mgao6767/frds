@@ -242,14 +242,22 @@ impl<R: Read> Parser<R> {
     }
 
     fn bytes(&mut self, n: usize) -> Result<Vec<u8>> {
-        let mut b = vec![0; n];
-        self.r.read_exact(&mut b)?;
-        Ok(b)
+        Ok(super::read_n(&mut self.r, n)?)
     }
 
-    fn fill(&mut self, n: usize) -> Result<()> {
-        self.buf.resize(n, 0);
-        self.r.read_exact(&mut self.buf)?;
+    /// `n` values of `size` bytes each into `buf`. A long length is the file's claim: room is made as the bytes arrive.
+    fn fill(&mut self, n: usize, size: usize) -> Result<()> {
+        let n = n.checked_mul(size).ok_or_else(|| bad("the file ends early"))?;
+        if n <= 1 << 16 {
+            self.buf.resize(n, 0);
+            self.r.read_exact(&mut self.buf)?;
+            return Ok(());
+        }
+        self.buf.clear();
+        (&mut self.r).take(n as u64).read_to_end(&mut self.buf)?;
+        if self.buf.len() != n {
+            return Err(bad("the file ends early"));
+        }
         Ok(())
     }
 
@@ -279,7 +287,7 @@ impl<R: Read> Parser<R> {
     }
 
     fn ints(&mut self, n: usize) -> Result<Vec<i32>> {
-        self.fill(n * 4)?;
+        self.fill(n, 4)?;
         let big = self.big;
         Ok(self
             .buf
@@ -292,7 +300,7 @@ impl<R: Read> Parser<R> {
     }
 
     fn reals(&mut self, n: usize) -> Result<Vec<f64>> {
-        self.fill(n * 8)?;
+        self.fill(n, 8)?;
         let big = self.big;
         Ok(self
             .buf
@@ -310,7 +318,7 @@ impl<R: Read> Parser<R> {
         if n == -1 {
             return Ok(None);
         }
-        self.fill(n.max(0) as usize)?;
+        self.fill(n.max(0) as usize, 1)?;
         let levels = flags >> 12;
         let latin1 = levels & 4 != 0;
         let utf8_or_ascii = levels & (8 | 64) != 0;
@@ -338,7 +346,7 @@ impl<R: Read> Parser<R> {
             }
             return Ok(RObj::Skipped(STRSXP, n, Vec::new()));
         }
-        let mut b = StringBuilder::with_capacity(n, n * 8);
+        let mut b = StringBuilder::with_capacity(n.min(1 << 16), n.min(1 << 16) * 8);
         for _ in 0..n {
             let flags = self.int()?;
             if (flags & 0xFF) as u8 != CHARSXP {
@@ -454,7 +462,7 @@ impl<R: Read> Parser<R> {
             CPLXSXP => {
                 let n = self.length()?;
                 if self.keep {
-                    let v = self.reals(n * 2)?;
+                    let v = self.reals(n.checked_mul(2).ok_or_else(|| bad("the file ends early"))?)?;
                     RObj::Cplx(v.as_chunks::<2>().0.iter().map(|c| (c[0], c[1])).collect(), Vec::new())
                 } else {
                     self.skip(n as u64 * 16)?;
@@ -569,10 +577,17 @@ impl<R: Read> Parser<R> {
                     _ => return Err(bad("a compact sequence without its length")),
                 };
                 let (n, first, step) = (v.first().copied().unwrap_or(0.0) as usize, v.get(1).copied().unwrap_or(1.0), v.get(2).copied().unwrap_or(1.0));
+                // The length is a few bytes' claim: a sequence there is no room for is refused, not asked for.
                 if class == "compact_intseq" {
-                    RObj::Int((0..n).map(|i| (first + step * i as f64) as i32).collect(), Vec::new())
+                    let mut out: Vec<i32> = Vec::new();
+                    out.try_reserve_exact(n).map_err(|_| bad("a sequence too long to read"))?;
+                    out.extend((0..n).map(|i| (first + step * i as f64) as i32));
+                    RObj::Int(out, Vec::new())
                 } else {
-                    RObj::Real((0..n).map(|i| first + step * i as f64).collect(), Vec::new())
+                    let mut out: Vec<f64> = Vec::new();
+                    out.try_reserve_exact(n).map_err(|_| bad("a sequence too long to read"))?;
+                    out.extend((0..n).map(|i| first + step * i as f64));
+                    RObj::Real(out, Vec::new())
                 }
             }
             // Numbers waiting to be turned into strings by as.character.
@@ -679,8 +694,9 @@ fn as_table(name: &str, o: RObj) -> Option<Table> {
     }
     // A matrix: its columns, named from its dimnames.
     if let Some(RObj::Int(dim, _)) = o.attr("dim") {
-        if dim.len() == 2 {
-            let (nr, nc) = (dim[0].max(0) as usize, dim[1].max(0) as usize);
+        let (nr, nc) = (dim.first().copied().unwrap_or(0).max(0) as usize, dim.get(1).copied().unwrap_or(0).max(0) as usize);
+        // Dimensions that are not the values' own (a damaged file) are not a matrix: one column, as any vector.
+        if dim.len() == 2 && nr.checked_mul(nc) == Some(o.len()) && (nr > 0 || nc <= 1 << 16) {
             let colnames = match o.attr("dimnames") {
                 Some(RObj::List(d, _)) => d.get(1).map(RObj::strings).unwrap_or_default(),
                 _ => Vec::new(),

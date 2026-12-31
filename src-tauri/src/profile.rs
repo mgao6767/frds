@@ -483,7 +483,8 @@ impl Col {
     }
 
     fn add(&mut self, v: &Value) {
-        if matches!(v, Value::Null) || matches!(v, Value::Float(f) if f.is_nan()) {
+        // An infinity is left out as a NaN is, as in the summary DuckDB makes (stats::summarize): it would make the mean and the deviation not numbers.
+        if matches!(v, Value::Null) || matches!(v, Value::Float(f) if !f.is_finite()) {
             self.nulls += 1;
             return;
         }
@@ -624,6 +625,17 @@ impl Col {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An infinity is left out as a NaN is, so the mean and the deviation stay numbers.
+    #[test]
+    fn an_infinity_is_left_out_of_a_columns_numbers() {
+        let mut c = Col::new("x".into(), ColType::Float, 100);
+        for v in [1.0, 2.0, f64::INFINITY, f64::NAN, f64::NEG_INFINITY] {
+            c.add(&Value::Float(v));
+        }
+        let s = c.finish(5);
+        assert_eq!((s.mean.as_deref(), s.min.as_deref(), s.max.as_deref()), (Some("1.5"), Some("1.0"), Some("2.0")), "{:?} {:?}", s.mean, s.std);
+    }
 
     /// Statistics of FRDS_PROFILE_FILE: the old way (load into a database
     /// file, then summarize) against one pass on 1 and on all threads.

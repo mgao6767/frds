@@ -163,7 +163,15 @@ pub fn copy_in(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> 
 pub fn copy_in_as_it_was(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
     let modified = from.as_ref().metadata()?.modified()?;
     let n = std::fs::copy(from.as_ref(), check(to.as_ref())?)?;
-    std::fs::File::options().write(true).open(check(to.as_ref())?)?.set_modified(modified)?;
+    // A file kept read-only (raw data often is) gives its copy the same mark: the copy is frds's own, and its time is still to be set.
+    let copy = check(to.as_ref())?;
+    let mut rights = copy.metadata()?.permissions();
+    if rights.readonly() {
+        #[allow(clippy::permissions_set_readonly_false)]
+        rights.set_readonly(false);
+        std::fs::set_permissions(check(to.as_ref())?, rights)?;
+    }
+    std::fs::File::options().write(true).open(copy)?.set_modified(modified)?;
     Ok(n)
 }
 
@@ -236,6 +244,26 @@ pub(crate) mod tests {
     /// A folder taken as picked, for tests.
     pub(crate) fn picked_for_test(folder: &Path) -> Picked {
         Picked(folder.to_path_buf())
+    }
+
+    /// A read-only file (raw data often is) is copied with its time, the copy left writable.
+    #[test]
+    fn a_read_only_file_is_copied_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("raw.csv");
+        std::fs::write(&from, "a\n1\n").unwrap();
+        let mut rights = from.metadata().unwrap().permissions();
+        rights.set_readonly(true);
+        std::fs::set_permissions(&from, rights).unwrap();
+        let to = dir.path().join("kept.csv");
+        assert_eq!(copy_in_as_it_was(&from, &to).unwrap(), 4);
+        assert_eq!(to.metadata().unwrap().modified().unwrap(), from.metadata().unwrap().modified().unwrap());
+        assert!(!to.metadata().unwrap().permissions().readonly());
+        // So the folder can be removed.
+        let mut rights = from.metadata().unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        rights.set_readonly(false);
+        std::fs::set_permissions(&from, rights).unwrap();
     }
 
     #[test]

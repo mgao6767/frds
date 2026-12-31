@@ -24,9 +24,7 @@ struct Reader<R> {
 
 impl<R: Read> Reader<R> {
     fn bytes(&mut self, n: usize) -> Result<Vec<u8>> {
-        let mut buf = vec![0; n];
-        self.inner.read_exact(&mut buf)?;
-        Ok(buf)
+        Ok(super::read_n(&mut self.inner, n)?)
     }
 
     fn i32(&mut self) -> Result<i32> {
@@ -259,7 +257,7 @@ fn header<R: Read>(r: &mut Reader<R>) -> Result<Header> {
                 let subtype = r.i32()?;
                 let size = r.count("record size")?;
                 let count = r.count("record count")?;
-                let data = r.bytes(size * count)?;
+                let data = r.bytes(size.checked_mul(count).ok_or_else(|| bad("record size"))?)?;
                 match subtype {
                     // Machine integer info, whose last field is the character code.
                     3 if data.len() >= 32 => {
@@ -516,6 +514,10 @@ fn read_rows<R: Read>(h: &Header, mut slots: Slots<R>, little: bool, sink: &mut 
     let kinds: Vec<ColType> = h.vars.iter().map(kind_of).collect();
     let columns: Vec<(String, ColType)> = h.vars.iter().map(|v| v.name.clone()).zip(kinds.iter().copied()).collect();
     sink.columns(&columns)?;
+    // Rows of no variables take nothing from the file, which would never end them.
+    if h.vars.is_empty() {
+        return Ok(());
+    }
     let mut row = RowReader::new(h, little);
     while row.next(&mut slots)? {
         sink.row(&row.values)?;
@@ -714,6 +716,9 @@ fn little_of(path: &Path) -> Result<bool> {
 fn scan(path: &Path, h: &Header, start: Resume, m: &Marks<Resume>) -> Result<u64> {
     let mut slots = slots_at(path, h, &start)?;
     let per_row = row_slots(h);
+    if per_row == 0 {
+        return Ok(0);
+    }
     let mut pending = vec![start];
     let mut row = 0u64;
     'rows: loop {
