@@ -63,7 +63,7 @@ pub fn text_checks(name: &str, texts: &[Option<String>]) -> Vec<Issue> {
         }
     }
     let counts: Vec<(String, usize)> = counts.into_iter().map(|(s, k)| (s.to_string(), k)).collect();
-    text_checks_from(name, &counts, |keep| first_rows(|i| texts[i].as_deref().is_some_and(&keep), texts.len()))
+    text_checks_from(name, &counts, |keep| first_rows(|i| texts[i].as_deref().is_some_and(keep), texts.len()))
 }
 
 /// The length of a code written in digits padded with zeros, as most of a
@@ -117,7 +117,7 @@ pub fn id_checks(name: &str, texts: &[Option<String>]) -> Option<Issue> {
         }
     }
     let counts: Vec<(String, usize)> = counts.into_iter().map(|(s, k)| (s.to_string(), k)).collect();
-    zeros_lost(name, &counts, |keep| first_rows(|i| texts[i].as_deref().is_some_and(&keep), texts.len()))
+    zeros_lost(name, &counts, |keep| first_rows(|i| texts[i].as_deref().is_some_and(keep), texts.len()))
 }
 
 /// The text checks, from how often each value occurs (in the order first seen).
