@@ -117,8 +117,9 @@ pub fn double(v: f64) -> String {
     }
 }
 
-/// Year, month and day of a count of days since 1970-01-01.
-fn civil(days: i64) -> (i64, u32, u32) {
+/// Year, month and day of a count of days since 1970-01-01 (Howard Hinnant's civil_from_days): the one place
+/// frds works a date out of a day count.
+pub(crate) fn civil(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);

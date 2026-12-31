@@ -224,7 +224,8 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-fn mtime_ms(m: &std::fs::Metadata) -> i64 {
+/// When a file last changed, in ms since 1970; 0 where the file system does not say.
+pub(crate) fn mtime_ms(m: &std::fs::Metadata) -> i64 {
     m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 

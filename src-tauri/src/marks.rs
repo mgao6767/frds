@@ -22,6 +22,7 @@ use crate::error::{Error, Result};
 use crate::files::Kind;
 use crate::own;
 use crate::prints::{ColumnShift, Level, Pace, Print, RowShift, Since};
+use crate::store::mtime_ms;
 use crate::store::{Index, Scope};
 
 /// Copies of scripts and other text files are kept up to this size each.
@@ -185,10 +186,6 @@ pub struct Marks {
     /// Held while a mark is read, changed and written again, so the worker, Stop and an agent connecting never write
     /// over each other.
     writing: Mutex<()>,
-}
-
-fn mtime_ms(m: &std::fs::Metadata) -> i64 {
-    m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
 pub fn now_ms() -> i64 {
