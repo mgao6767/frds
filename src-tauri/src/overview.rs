@@ -452,7 +452,7 @@ fn number_column(c: &Column, v: &[f64]) -> Col {
         mean,
         sd,
         skew: shaped.then(|| m3 / k / var.powf(1.5)),
-        kurtosis: shaped.then(|| m4 / k / (var * var) - 3.0),
+        kurtosis: if shaped { Some(m4 / k / (var * var) - 3.0) } else { None },
         q,
         zeros: finite.iter().filter(|&&x| x == 0.0).count(),
         negatives: finite.iter().filter(|&&x| x < 0.0).count(),
@@ -746,7 +746,7 @@ fn absent(cols: &[Col], sample: &Sample, time: Option<&str>) -> Option<Absent> {
                     gone[b] += u32::from(missing_at(&sample.columns[i], r));
                 }
             }
-            let share: Vec<Option<f32>> = gone.iter().zip(&rows).map(|(&g, &n)| (n > 0).then(|| g as f32 / n as f32)).collect();
+            let share: Vec<Option<f32>> = gone.iter().zip(&rows).map(|(&g, &n)| if n > 0 { Some(g as f32 / n as f32) } else { None }).collect();
             let (lo, hi) = share.iter().flatten().fold((1f32, 0f32), |(lo, hi), &s| (lo.min(s), hi.max(s)));
             (i, share, hi - lo)
         })
@@ -1265,7 +1265,7 @@ fn every_row(engine: &Arc<Engine>, path: &Path, info: &DatasetInfo, o: &mut Over
             (n.min, n.max, n.mean) = (min, max, t.shift + s1 / k);
             n.sd = if t.finite > 1 { (m2.max(0.0) / (k - 1.0)).sqrt() } else { 0.0 };
             n.skew = shaped.then(|| m3 / k / var.powf(1.5));
-            n.kurtosis = shaped.then(|| m4 / k / (var * var) - 3.0);
+            n.kurtosis = if shaped { Some(m4 / k / (var * var) - 3.0) } else { None };
             (n.zeros, n.negatives, n.infinite) = (t.zeros as usize, t.negatives as usize, t.infinite as usize);
             (n.low, n.high, n.at_min, n.at_max) = (t.low as usize, t.high as usize, t.at_min as usize, t.at_max as usize);
             if let Some(h) = t.hist {
@@ -1327,7 +1327,7 @@ fn every_row(engine: &Arc<Engine>, path: &Path, info: &DatasetInfo, o: &mut Over
         let mut picked: Vec<(usize, Vec<Option<f32>>, f32)> = (0..o.columns.len())
             .filter(|&i| i != time_at && o.columns[i].missing > 0 && o.columns[i].n > 0)
             .map(|i| {
-                let share: Vec<Option<f32>> = gone[i].iter().zip(&rows_by).map(|(&g, &n)| (n > 0).then(|| g as f32 / n as f32)).collect();
+                let share: Vec<Option<f32>> = gone[i].iter().zip(&rows_by).map(|(&g, &n)| if n > 0 { Some(g as f32 / n as f32) } else { None }).collect();
                 let (lo, hi) = share.iter().flatten().fold((1f32, 0f32), |(lo, hi), &s| (lo.min(s), hi.max(s)));
                 (i, share, hi - lo)
             })

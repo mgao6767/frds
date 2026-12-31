@@ -1,9 +1,9 @@
 // Windows only. The certificate stays on SimplySign's virtual card.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -47,6 +47,13 @@ function tools() {
   return { tool, thumbprint: cert.Thumbprint };
 }
 
+function sevenZip() {
+  const path = join(process.env.ProgramFiles, "7-Zip", "7z.exe");
+  if (!statSync(path, { throwIfNoEntry: false })?.isFile())
+    throw Error("Install 64-bit 7-Zip to verify the executable inside each package.");
+  return path;
+}
+
 export function checkDraft(draft, sha, expectedTag) {
   if (!draft.isDraft || draft.tagName !== expectedTag || draft.targetCommitish !== sha)
     throw Error("Expected an unpublished draft for " + expectedTag + " at " + sha);
@@ -67,13 +74,34 @@ export function verifySignature(signature, thumbprint) {
     throw Error("Missing timestamp, invalid signature or unexpected signing certificate.");
 }
 
-function verify(file, { tool, thumbprint }) {
+function verify(file, { tool, thumbprint }, checkVersion = false) {
   run(tool, ["verify", "/pa", "/all", "/tw", file], true);
   const literal = file.replaceAll("'", "''");
-  verifySignature(JSON.parse(windows(`
+  const verified = JSON.parse(windows(`
     $s = Get-AuthenticodeSignature -LiteralPath '${literal}'
     @{status=$s.Status.ToString(); signer=$s.SignerCertificate.Thumbprint;
-      timestamp=$s.TimeStamperCertificate.Thumbprint} | ConvertTo-Json -Compress`)), thumbprint);
+      version=(Get-Item -LiteralPath '${literal}').VersionInfo.ProductVersion;
+      timestamp=$s.TimeStamperCertificate.Thumbprint} | ConvertTo-Json -Compress`));
+  verifySignature(verified, thumbprint);
+  if (checkVersion && verified.version !== version) throw Error("Wrong version inside installer.");
+}
+
+// Tauri patches the executable for each bundle, then restores the original.
+// WiX stores the app under its File Id ("Path") in the embedded cabinet.
+function verifyPackage(file, signing) {
+  verify(file, signing);
+  const dir = mkdtempSync(join(tmpdir(), "frds-package-"));
+  const entry = file.endsWith(".msi") ? "Path" : "frds.exe";
+  const exe = join(dir, "frds.exe");
+  try {
+    run(sevenZip(), ["e", file, "-o" + dir, entry]);
+    if (entry !== "frds.exe") renameSync(join(dir, entry), exe);
+    verify(exe, signing, true);
+  } finally {
+    rmSync(exe, { force: true });
+    rmSync(join(dir, entry), { force: true });
+    rmdirSync(dir);
+  }
 }
 
 export function pending(assets, files) {
@@ -107,7 +135,17 @@ function testSigning(signing) {
 
 function main(args) {
   if (args.length === 1 && args[0] === "--test") return testSigning(tools());
-  if (args.length > 1 || (args.length && args[0] !== "--check")) throw Error("Expected --check, --test or no arguments.");
+  if (args.length > 1 || (args.length && !["--check", "--verify"].includes(args[0])))
+    throw Error("Expected --check, --test, --verify or no arguments.");
+  const dir = join(root, "src-tauri", "target", "release");
+  const packages = [join(dir, "bundle", "nsis", `frds_${version}_x64-setup.exe`),
+    join(dir, "bundle", "msi", `frds_${version}_x64_en-US.msi`)];
+  sevenZip();
+  if (args[0] === "--verify") {
+    const signing = tools();
+    for (const path of packages) verifyPackage(path, signing);
+    return;
+  }
   run("gh", ["auth", "status", "--hostname", "github.com", "--active"]);
   run(process.execPath, ["node_modules/@tauri-apps/cli/tauri.js", "--version"], true);
   const signing = tools();
@@ -117,24 +155,22 @@ function main(args) {
   if (!run("rustc", ["-vV"]).includes("host: x86_64-pc-windows-msvc") ||
       process.env.CARGO_BUILD_TARGET || process.env.CARGO_TARGET_DIR)
     throw Error("Use the native Windows x64 MSVC toolchain and default Cargo build directory.");
-  const dir = join(root, "src-tauri", "target", "release");
+  process.env.PATH = dirname(signing.tool) + ";" + process.env.PATH;
   const config = { bundle: { windows: {
-    certificateThumbprint: signing.thumbprint, digestAlgorithm: "sha256",
-    timestampUrl, tsp: true,
+    signCommand: { cmd: "signtool.exe", args: ["sign", "/sha1", signing.thumbprint,
+      "/fd", "SHA256", "/tr", timestampUrl, "/td", "SHA256", "%1"] },
   } } };
   console.log("Building", tag, "and signing the app and installers. Keep SimplySign connected.");
   const start = Date.now();
   run(process.execPath, ["node_modules/@tauri-apps/cli/tauri.js", "build",
     "--bundles", "nsis,msi", "--config", JSON.stringify(config), "--", "--locked"], true);
-  verify(join(dir, "frds.exe"), signing);
-  const files = [["nsis", `frds_${version}_x64-setup.exe`], ["msi", `frds_${version}_x64_en-US.msi`]]
-    .map(([folder, name]) => {
-      const path = join(dir, "bundle", folder, name);
-      if (statSync(path).mtimeMs < start) throw Error("Stale installer " + name);
-      verify(path, signing);
-      const digest = "sha256:" + createHash("sha256").update(readFileSync(path)).digest("hex");
-      return { name, path, digest };
-    });
+  const files = packages.map(path => {
+    const name = basename(path);
+    if (statSync(path).mtimeMs < start) throw Error("Stale installer " + name);
+    verifyPackage(path, signing);
+    const digest = "sha256:" + createHash("sha256").update(readFileSync(path)).digest("hex");
+    return { name, path, digest };
+  });
   const current = () => {
     const latest = draftAt(sha);
     if (latest.databaseId !== draft.databaseId) throw Error("Release draft changed.");

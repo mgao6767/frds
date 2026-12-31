@@ -436,7 +436,7 @@ impl Reader<'_> {
                     distinct: c.distinct.count().min(c.present),
                     min: c.min.filter(|_| ranged).map(|x| shown(c.ty, x)),
                     max: c.max.filter(|_| ranged).map(|x| shown(c.ty, x)),
-                    mean: (c.numbers > 0).then(|| c.sum / c.numbers as f64),
+                    mean: if c.numbers > 0 { Some(c.sum / c.numbers as f64) } else { None },
                 }
             })
             .collect()

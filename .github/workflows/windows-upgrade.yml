@@ -1,0 +1,61 @@
+name: Windows installer checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the signed packages and upgrade from 3.2.1
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a stable version' }
+          $setup = "frds_${version}_x64-setup.exe"
+          $msi = "frds_${version}_x64_en-US.msi"
+          $old = 'frds_3.2.1_x64-setup.exe'
+          gh release download v3.2.1 --pattern $old
+          if ($LASTEXITCODE -or (Get-FileHash $old).Hash -ne '35c61dbd83d21a2c9c1ebe7e5e2fa7268262ce07a6c60373c276a4125a010dd6') {
+            throw 'Unexpected 3.2.1 installer'
+          }
+          gh release download "v$version" --pattern $setup --pattern $msi
+          if ($LASTEXITCODE) { throw 'Could not download the Windows packages' }
+          Remove-Item Env:GH_TOKEN
+          function Assert-SignedFile($path) {
+            $s = Get-AuthenticodeSignature -LiteralPath $path
+            if ($s.Status -ne 'Valid' -or !$s.TimeStamperCertificate -or
+                $s.SignerCertificate.Thumbprint -ne '71C8D510CE8F6A126DA08C5EE0471CC3845AD73C') {
+              throw "Invalid signature, timestamp or publisher on $path"
+            }
+            Write-Host "Verified $path"
+          }
+          function Install-Frds($file) {
+            $result = Start-Process -FilePath (Resolve-Path $file).Path -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
+            if ($result.ExitCode) { throw "$file returned $($result.ExitCode)" }
+          }
+          Assert-SignedFile $setup
+          Assert-SignedFile $msi
+          $key = 'HKCU:\Software\Classes\.dta'
+          New-Item -Path $key -Force | Out-Null
+          Set-Item -Path $key -Value 'Test.Stata'
+          Install-Frds $old
+          $app = Join-Path $env:LOCALAPPDATA 'frds\frds.exe'
+          if ((Get-Item $app).VersionInfo.ProductVersion -notlike '3.2.1*') { throw 'Old version missing' }
+          Write-Host "3.2.1 association: $((Get-Item $key).GetValue(''))"
+          Install-Frds $setup
+          Assert-SignedFile $app
+          if ((Get-Item $app).VersionInfo.ProductVersion -notlike "$version*") { throw 'Incorrect installed version' }
+          if ((Get-Item $key).GetValue('') -ne 'Test.Stata') { throw 'Previous .dta default not restored' }
+          if ((Get-Item "$key\OpenWithProgids").GetValueNames() -notcontains 'frds.file') { throw 'Open with entry missing' }
+          Write-Host "Upgrade to $version preserved the previous default and added Open with."
