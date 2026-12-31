@@ -76,8 +76,9 @@ def set_language(app, lang):
 def main(exe, scratch):
     demo = os.path.join(scratch, "shell-demo")
     if not os.path.isdir(demo):
-        print("SKIPPED: run shell_test.py first; it builds the demo project")
-        return 0
+        # Not a pass: nothing was checked.
+        print("NOT RUN: run shell_test.py first, with the same scratch folder; it builds the demo project")
+        return 2
     data = os.path.join(scratch, "language-data")
     shots = os.path.join(scratch, "language-shots")
     shutil.rmtree(data, ignore_errors=True)

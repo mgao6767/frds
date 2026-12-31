@@ -5,7 +5,7 @@ import { locale } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
-import { listDir, readFileBytes } from "../api";
+import { extOf, listDir, readFileBytes } from "../api";
 import { showMenuAt } from "../shell/ContextMenu";
 import { ICON_NAMES, type IconName } from "../shell/Icon";
 import type {
@@ -340,12 +340,6 @@ function decodeColumns(buf: ArrayBuffer): ColumnData {
     }
   }
   return out;
-}
-
-export function extOf(path: string): string {
-  const name = path.split(/[\\/]/).pop() ?? path;
-  const dot = name.lastIndexOf(".");
-  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
 /** The best viewer for a file, if any plugin handles it. */
