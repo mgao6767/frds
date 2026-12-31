@@ -5,7 +5,7 @@
 
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ColumnStats, DataMeta, datasetMeta, errorMessage, FileUse, glanceStats, ScriptLinks } from "../api";
+import { baseName as fileName, ColumnStats, DataMeta, datasetMeta, errorMessage, FileUse, glanceStats, ScriptLinks } from "../api";
 import type { Token } from "../plugins/types";
 import { formatNumber, t } from "../i18n";
 import { useProject } from "../shell/project";
@@ -21,7 +21,6 @@ type Item =
 /** Where a column was found among the datasets a script saves. */
 type Found = { state: "checking" } | { state: "found"; dataset: string } | { state: "none"; checked: string[] } | { state: "unmade" };
 
-const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const num = (v: string | null | undefined) => (v == null || v === "" || isNaN(Number(v)) ? null : Number(v));
 /** A number as a person reads it in a glance: few digits. */
 const short = (v: string | null | undefined) => {

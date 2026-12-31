@@ -16,6 +16,7 @@ import {
   Stale,
   projectDuplicates,
   projectGraph,
+  baseName as fileName,
 } from "../api";
 import { t } from "../i18n";
 import { useTheme } from "../plugins/host";
@@ -233,8 +234,6 @@ function describeRole(r: ColumnRole, name: string): ReactNode {
   if (r.uses) parts.push(t("lineage.role.uses", r.uses));
   return parts.join(" · ");
 }
-
-const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 function parseFocus(focus: string | null): { file?: string; column?: string } {
   if (!focus) return {};

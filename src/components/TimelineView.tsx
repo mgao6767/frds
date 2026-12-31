@@ -3,7 +3,7 @@
 // linked on a click; and the changes grouped into sessions, newest first.
 
 import { PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
-import { errorMessage, FileRole, formatDate, ProjectGraph, projectGraph, Stale, timeline, Timeline } from "../api";
+import { baseName as fileName, errorMessage, FileRole, formatDate, ProjectGraph, projectGraph, Stale, timeline, Timeline } from "../api";
 import { FileIcon } from "../icons";
 import { formatNumber, locale, t } from "../i18n";
 import { useContextMenu } from "../shell/ContextMenu";
@@ -59,7 +59,6 @@ interface Column {
 const SESSIONS_SHOWN = 60;
 
 const key = (p: string) => p.replace(/\//g, "\\").toLowerCase();
-const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const folderOf = (p: string) => p.split(/[\\/]/).slice(0, -1).join("\\");
 const add = (m: Map<string, Set<string>>, k: string, v: string) => (m.get(k) ?? m.set(k, new Set()).get(k)!).add(v);
 
