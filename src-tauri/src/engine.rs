@@ -1343,7 +1343,12 @@ impl Engine {
         let (opened, busy, source) = (self.opened.clone(), self.busy.clone(), source.to_path_buf());
         let sorted = self.on_sorted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         std::thread::spawn(move || {
-            let r = if halt.load(Ordering::Relaxed) { Err(Error::Other("Interrupted".into())) } else { job(&all, &|| halt.load(Ordering::Relaxed)) };
+            // A panic is an error like any other: those waiting for the rest of the rows are told, not left waiting.
+            let r = if halt.load(Ordering::Relaxed) {
+                Err(Error::Other("Interrupted".into()))
+            } else {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&all, &|| halt.load(Ordering::Relaxed)))).unwrap_or_else(|_| Err(Error::Other(t!("error.unreadable"))))
+            };
             {
                 let mut busy = busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 for p in [&source, &key] {

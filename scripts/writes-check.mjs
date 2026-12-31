@@ -9,12 +9,20 @@
 // Code compiled only for tests is left out: a `#[cfg(test)] mod` at a file's
 // end, and files that are themselves such modules.
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+import { rustCode } from "./rust-code.mjs";
 
 const root = resolve(import.meta.dirname, "..");
-const DIRS = ["src-tauri/src", "pro/engine/src", "pro/compare/src", "pro/literature/src"];
+const DIRS = ["src-tauri/src", "pro/engine/src", "pro/compare/src", "pro/literature/src", "pro/connect/src", "crates/match/src"];
 const GATE = "src-tauri/src/own.rs";
+// Crates of their own, which cannot name the gate: the app checks the folder where it calls them.
+// [the crate's file that writes, the app's file that calls it, the calls that write]
+const CALLED = [
+  ["pro/connect/src/catalog.rs", "src-tauri/src/remote.rs", /\bCatalog::open\s*\(/],
+  ["crates/match/src/knowledge/packs.rs", "src-tauri/src/matching.rs", /\bpacks::(save|remove)\s*\(/],
+];
 
 // What changes the disk, in the standard library and the crates frds uses.
 const WRITES = [
@@ -36,48 +44,29 @@ const PROGRAMS = {
   "src-tauri/src/model.rs": "frds Pro's local model runtime, which frds downloaded to its own folder",
 };
 
-const files = [];
-const walk = (dir) => {
-  for (const name of readdirSync(dir)) {
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) walk(p);
-    else if (name.endsWith(".rs")) files.push(p);
-  }
-};
-for (const d of DIRS) walk(join(root, d));
-
-// Modules declared for tests only: `#[cfg(test)]` on the line before `mod name;`.
-const testOnly = new Set();
-const sources = new Map(files.map((f) => [f, readFileSync(f, "utf8").split(/\r?\n/)]));
-for (const [f, lines] of sources)
-  lines.forEach((l, i) => {
-    const m = /^\s*(?:pub(?:\([a-z]+\))?\s+)?mod\s+([a-z_0-9]+)\s*;/.exec(l);
-    if (m && /^\s*#\[cfg\(test\)\]/.test(lines[i - 1] ?? "")) testOnly.add(join(f, "..", `${m[1]}.rs`));
-  });
+// The code that ships: test-only files left out, each file's own test modules marked (rust-code.mjs).
+const sources = rustCode(root, DIRS);
 
 const problems = [];
 let checked = 0;
-for (const [f, lines] of sources) {
-  const rel = relative(root, f).replace(/\\/g, "/");
-  if (rel === GATE || testOnly.has(f)) continue;
-  // The file's own tests: each `#[cfg(test)] mod name { … }`, to its closing
-  // brace at the same indent, wherever in the file it is. What follows one is checked.
-  const inTests = new Set();
-  for (let i = 0; i < lines.length; i++) {
-    if (!/^\s*#\[cfg\(test\)\]/.test(lines[i]) || !/^\s*(?:pub(?:\([a-z]+\))?\s+)?mod\s+\w+\s*\{/.test(lines[i + 1] ?? "")) continue;
-    const indent = /^\s*/.exec(lines[i + 1])[0];
-    let j = i + 2;
-    while (j < lines.length && lines[j] !== `${indent}}`) j++;
-    for (let k = i; k <= j; k++) inTests.add(k);
-    i = j;
+for (const { rel, lines, inTests } of sources) {
+  if (rel === GATE) continue;
+  const called = CALLED.some(([file]) => file === rel);
+  for (const [, caller, call] of CALLED) {
+    if (caller !== rel) continue;
+    lines.forEach((l, i) => {
+      if (!inTests.has(i) && call.test(l) && !lines.slice(Math.max(0, i - 2), i + 1).some((x) => x.includes("own::check(")))
+        problems.push(`${rel}:${i + 1}: a crate told to write to a folder not checked just before: ${l.trim().slice(0, 120)}`);
+    });
   }
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     if (inTests.has(i) || /^\s*\/\//.test(l)) continue;
     checked++;
-    for (const [re, what] of WRITES) if (re.test(l)) problems.push(`${rel}:${i + 1}: ${what}, not through own.rs: ${l.trim().slice(0, 120)}`);
-    if (OPENS.test(l)) problems.push(`${rel}:${i + 1}: a database file opened without own::check: ${l.trim().slice(0, 120)}`);
-    if (DUCKDB.test(l) && !lines.slice(Math.max(0, i - 4), i + 1).some((x) => x.includes("own::check("))) problems.push(`${rel}:${i + 1}: DuckDB told to write a file whose path was not checked just before: ${l.trim().slice(0, 120)}`);
+    for (const [re, what] of called ? [] : WRITES) if (re.test(l)) problems.push(`${rel}:${i + 1}: ${what}, not through own.rs: ${l.trim().slice(0, 120)}`);
+    if (!called && OPENS.test(l)) problems.push(`${rel}:${i + 1}: a database file opened without own::check: ${l.trim().slice(0, 120)}`);
+    // (A COPY to STDOUT asks a database server for rows; it writes no file.)
+    if (DUCKDB.test(l) && !/TO STDOUT/.test(l) && !lines.slice(Math.max(0, i - 4), i + 1).some((x) => x.includes("own::check("))) problems.push(`${rel}:${i + 1}: DuckDB told to write a file whose path was not checked just before: ${l.trim().slice(0, 120)}`);
     // An archive unpacked writes many files: where to is checked on the same line.
     if (/\.(extract|unpack)\s*\(/.test(l) && /(zip|tar|Archive)/i.test(lines.slice(Math.max(0, i - 2), i + 1).join(" ")) && !l.includes("own::check(")) problems.push(`${rel}:${i + 1}: an archive unpacked to a folder not checked on that line: ${l.trim().slice(0, 120)}`);
     // Only frds's start names a folder as its own: a claim elsewhere could name a project's.
@@ -94,5 +83,5 @@ gate.slice(0, gateEnd < 0 ? gate.length : gateEnd).forEach((l, i) => {
 });
 
 for (const p of problems) console.error(p);
-console.log(`${checked} lines of ${sources.size - testOnly.size} files checked, ${problems.length} problems`);
+console.log(`${checked} lines of ${sources.length} files checked, ${problems.length} problems`);
 process.exit(problems.length ? 1 : 0);

@@ -290,7 +290,7 @@ impl Remote {
     }
 
     fn catalog(&self, id: &str) -> Result<Catalog> {
-        Catalog::open(&self.catalog_path(id)).map_err(said)
+        Catalog::open(own::check(&self.catalog_path(id))?).map_err(said)
     }
 
     fn write_servers(&self, servers: &[Server]) -> Result<()> {
@@ -474,11 +474,12 @@ impl Remote {
         own::create_dir_all(&self.results)?;
         let csv = self.results.join(format!("{n}.csv"));
         let parquet = self.results.join(format!("{n}.parquet"));
+        // Asked for before the connection is held: `source` takes the two locks in that order.
+        let received = lock(&self.sessions).get(token).map(|s| s.received.clone()).unwrap_or_default();
         let fetched = (|| -> Result<Vec<Column>> {
             let mut guard = lock(&source);
             let src = guard.as_mut().ok_or_else(|| Error::Other(t!("database.stopped")))?;
             let columns = src.describe(sql).map_err(said)?;
-            let received = lock(&self.sessions).get(token).map(|s| s.received.clone()).unwrap_or_default();
             received.store(0, Ordering::SeqCst);
             let mut out = Counted { inner: BufWriter::with_capacity(1 << 20, own::create(&csv)?), received };
             let stop = stopped.clone();

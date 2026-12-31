@@ -343,7 +343,8 @@ impl Reader {
         std::thread::spawn(move || {
             loop {
                 me.again.store(false, Ordering::SeqCst);
-                let _ = me.pass(resources.clone(), &list, &tell);
+                // A panic in one pass ends that pass; papers are read again at the next.
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| me.pass(resources.clone(), &list, &tell)));
                 if !me.again.load(Ordering::SeqCst) {
                     break;
                 }

@@ -725,6 +725,7 @@ pub fn remember(m: &Matches, id: u64) -> Result<String> {
     let (t, key) = frds_match::knowledge::memory::remember(&s.a, &s.b, &pairs, &label).map_err(|e| Error::Other(crate::t!("match.error.cannotKeep", why = e)))?;
     let a_columns: Vec<String> = s.a.columns.iter().map(|c| c.0.clone()).collect();
     let description = format!("{} names you confirmed matching {} to {}, by {key}", t.rows(), file_name(&s.paths[0]), file_name(&s.paths[1]));
+    crate::own::check(&m.packs)?;
     packs::save(&m.packs, &pack, "memory", &description, "yours: matches you confirmed", &[key.to_string()], Some(&a_columns), &t).map_err(Error::Other)?;
     Ok(description)
 }
@@ -758,11 +759,13 @@ pub fn add(m: &Matches, path: &Path) -> Result<PackInfo> {
     let keys = packs::keys_of(&t).map_err(|why| Error::Other(crate::t!("match.error.cannotKeep", why = why)))?;
     let id = slug(&t.label);
     let description = format!("{} rows of names from {}, by {}", t.rows(), file_name(path), keys.join(", "));
+    crate::own::check(&m.packs)?;
     packs::save(&m.packs, &id, "helpers", &description, "yours", &keys, None, &t).map_err(Error::Other)?;
     Ok(PackInfo { id, description, licence: "yours".into(), attach: keys, kind: "names" })
 }
 
 pub fn remove(m: &Matches, id: &str) -> Result<()> {
+    crate::own::check(&m.packs)?;
     packs::remove(&m.packs, id).map_err(Error::Other)
 }
 

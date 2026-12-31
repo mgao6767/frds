@@ -413,9 +413,10 @@ impl Marks {
             return Ok(None);
         }
         self.drop_work(project);
-        let done = self.take_now(project, index, scope, folders, why);
+        // Whatever happens, the project is no longer being marked.
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.take_now(project, index, scope, folders, why)));
         lock(&self.busy).remove(&project);
-        let mark = done?;
+        let mark = done.unwrap_or_else(|p| std::panic::resume_unwind(p))?;
         if mark.pending {
             self.enqueue(Work::Fill { project, taken: mark.taken });
         }
@@ -479,15 +480,17 @@ impl Marks {
         self.stop_running.store(false, Ordering::Relaxed);
         *lock(&self.running) = Some(work.clone());
         let project = match &work {
+            Work::Fill { project, .. } | Work::Since { project, .. } => *project,
+        };
+        // A panic over one dataset ends that piece of work, not the worker, and nothing is left shown as running.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match &work {
             Work::Fill { project, taken } => {
                 let _ = self.fill(*project, *taken);
-                *project
             }
             Work::Since { project, taken, path } => {
                 let _ = self.count(*project, *taken, path);
-                *project
             }
-        };
+        }));
         *lock(&self.running) = None;
         self.changed(project);
     }

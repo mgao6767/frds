@@ -11,12 +11,12 @@
 //     node scripts/defender-check.mjs
 //
 // A new entry in ALLOWED needs its reason beside it, and a look at whether the system can do it without a process.
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { rustCode } from "./rust-code.mjs";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
-const DIRS = ["src-tauri/src", "pro"];
+const DIRS = ["src-tauri/src", "pro", "crates"];
 
 // Programs frds may start, by file: [what the line must contain, why].
 const ALLOWED = {
@@ -36,36 +36,30 @@ const NEVER = [
   [/\b(AdjustTokenPrivileges|SeDebugPrivilege|runas)\b/, "asks for more rights"],
 ];
 
-const files = [];
-const walk = (dir) => {
-  for (const name of readdirSync(dir)) {
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) {
-      if (!["target", "node_modules", "dist", "tests"].includes(name)) walk(p);
-    } else if (name.endsWith(".rs")) files.push(p);
-  }
-};
-for (const d of DIRS) walk(join(root, d));
+// Test code ships to nobody (tests, examples and benches, and each file's own test modules); all else is read.
+const files = rustCode(root, DIRS, ["target", "node_modules", "dist", "tests", "examples", "benches", "bench"]);
 
 const problems = [];
+const used = new Set();
 let lines = 0;
-for (const file of files) {
-  const rel = relative(root, file).replaceAll("\\", "/");
-  const text = readFileSync(file, "utf8");
-  // What follows a file's tests marker is test code, which ships to nobody.
-  const cut = text.search(/^#\[cfg\(test\)\]\s*\r?\n(pub(\([a-z]+\))? )?mod \w+/m);
-  const code = (cut < 0 ? text : text.slice(0, cut)).split(/\r?\n/);
+for (const { rel, lines: code, inTests } of files) {
   code.forEach((line, i) => {
+    if (inTests.has(i)) return;
     lines++;
     if (/^\s*\/\//.test(line)) return;
     for (const [what, why] of NEVER) if (what.test(line)) problems.push(`${rel}:${i + 1}: ${why}: ${line.trim()}`);
-    if (/Command::new\(/.test(line) && !(ALLOWED[rel] ?? []).some(([has]) => line.includes(has))) {
-      problems.push(`${rel}:${i + 1}: starts a program that is not listed in scripts/defender-check.mjs: ${line.trim()}`);
+    if (/Command::new\(/.test(line)) {
+      const allowed = (ALLOWED[rel] ?? []).find(([has]) => line.includes(has));
+      if (allowed) used.add(allowed);
+      else problems.push(`${rel}:${i + 1}: starts a program that is not listed in scripts/defender-check.mjs: ${line.trim()}`);
     }
     // A download names its SHA-256: fetch::download takes it, and nothing else fetches a file to keep.
     if (/fetch::download\(/.test(line) && !/sha256/.test(line)) problems.push(`${rel}:${i + 1}: a download without its SHA-256: ${line.trim()}`);
   });
 }
+// An entry nothing matches means the list or this check no longer fits the code.
+for (const [rel, list] of Object.entries(ALLOWED))
+  for (const entry of list) if (!used.has(entry)) problems.push(`${rel}: listed in scripts/defender-check.mjs but not found: ${entry[0]}`);
 for (const p of problems) console.log(p);
 console.log(`${lines} lines of ${files.length} files checked, ${problems.length} problems`);
 process.exit(problems.length ? 1 : 0);

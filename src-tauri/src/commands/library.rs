@@ -1195,11 +1195,13 @@ pub(crate) async fn pro_library_export_notes(app: tauri::AppHandle, plugins: tau
 
 /// How many papers the library holds, with or without frds Pro (none if its file cannot be opened).
 #[tauri::command]
-pub(crate) fn library_count(shelf: ShelfState<'_>) -> usize {
+pub(crate) async fn library_count(shelf: ShelfState<'_>) -> Result<usize> {
     if shelf.usable().is_err() {
-        return 0;
+        return Ok(0);
     }
-    shelf.records.papers().map(|p| p.len()).unwrap_or(0)
+    // Off the window's thread: the library may be busy taking in a folder of PDFs.
+    let sh = shelf.inner().clone();
+    blocking(move || Ok(sh.records.papers().map(|p| p.len()).unwrap_or(0))).await
 }
 
 /// The whole library, as BibTeX and Markdown notes, in a folder the person picks: with or without

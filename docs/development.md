@@ -71,7 +71,7 @@ cargo test
 frds reads a project and writes only in folders of its own: its data folders (settings, the record of projects with their notes and tags, the index, plugins, models) and the data engine's temporary folder. This is held three ways:
 
 - **One gate.** Every write, removal, rename and copy in the Rust code goes through `src-tauri/src/own.rs`, whose functions refuse a path outside those folders (a relative path, one that climbs out with `..`, a project's file). The files frds has DuckDB and SQLite write are checked with it first.
-- **A check in CI.** `node scripts/writes-check.mjs` fails when code outside `own.rs` calls the standard library's writing functions, opens a database file unchecked, has DuckDB write a file whose path was not checked, or starts a program not listed in the script.
+- **A check in CI.** `node scripts/writes-check.mjs` fails when code outside `own.rs` calls the standard library's writing functions, opens a database file unchecked, has DuckDB write a file whose path was not checked, or starts a program not listed in the script. Match's packs and the Databases catalogue are written by crates of their own, which cannot name the gate: the check requires `own::check` on the folder where the app calls them.
 - **An end-to-end test.** `e2e/untouched_test.py` (above).
 
 ## Nothing Windows Security would distrust

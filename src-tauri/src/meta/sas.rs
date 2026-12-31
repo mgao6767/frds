@@ -1008,6 +1008,10 @@ mod xport {
             return Err(bad("missing member header"));
         }
         let namestr_len: usize = text(&member[74..78]).parse().unwrap_or(140);
+        // A variable's record holds its place in the row at bytes 84 to 87.
+        if namestr_len < 88 {
+            return Err(bad("unreadable variable records"));
+        }
         // Records: member header, descriptor header, dataset name, label.
         let label = text(&record(&b, 480)?[32..72]);
         let names_hdr = record(&b, 560)?;
@@ -1017,6 +1021,10 @@ mod xport {
         let count: usize = text(&names_hdr[48..58]).parse().map_err(|_| bad("unreadable variable count"))?;
         let start = 640;
         need(&mut b, start + count * namestr_len + 80)?;
+        // A count the file is too short for (a damaged header) is refused before room is made for it.
+        if b.len() < start + count * namestr_len {
+            return Err(bad("truncated"));
+        }
         let mut columns = Vec::with_capacity(count);
         for i in 0..count {
             let n = b.get(start + i * namestr_len..start + (i + 1) * namestr_len).ok_or_else(|| bad("truncated"))?;
@@ -1052,6 +1060,8 @@ mod xport {
     /// An IBM System/370 floating point number; `None` for SAS missing values.
     fn ibm(b: &[u8]) -> Option<f64> {
         let mut full = [0u8; 8];
+        // A number is 2 to 8 bytes; a damaged header may claim more.
+        let b = &b[..b.len().min(8)];
         full[..b.len()].copy_from_slice(b);
         if full[1..].iter().all(|&x| x == 0) && (full[0] == b'.' || full[0] == b'_' || full[0].is_ascii_uppercase()) {
             return None;
@@ -1158,6 +1168,28 @@ mod tests {
             );
             assert_eq!(c.rows.len(), 3, "{f}");
         }
+    }
+
+    /// A transport file whose header claims what the file cannot hold is refused, not a crash.
+    #[test]
+    fn a_damaged_transport_header_is_refused() {
+        let good = std::fs::read(fixture("funda_v5.xpt")).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let with = |name: &str, at: usize, bytes: &[u8]| {
+            let mut b = good.clone();
+            b[at..at + bytes.len()].copy_from_slice(bytes);
+            let p = dir.path().join(name);
+            std::fs::write(&p, b).unwrap();
+            p
+        };
+        // Variable records too short to hold a variable.
+        assert!(read(&with("short.xpt", 240 + 74, b"0010")).is_err());
+        // More variables than the file has room for.
+        assert!(read(&with("many.xpt", 560 + 48, b"9999999999")).is_err());
+        // A number said to be 12 bytes long (the second variable's length): read or refused, without a panic.
+        let long = with("long.xpt", 640 + 140 + 4, &12u16.to_be_bytes());
+        let _ = read(&long);
+        let _ = rows(&long, &mut Collect::default());
     }
 
     /// Every file in FRDS_SAS_DIR: write its rows to `<file>.frds.csv` to

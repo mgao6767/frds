@@ -28,6 +28,7 @@ use crate::files::{self, Kind};
 use crate::links::{self, FileRef, Language};
 use crate::meta::{self, DataMeta, Variable};
 use crate::settings::Settings;
+use crate::t;
 
 /// Bump when the schema changes; an older index is then rebuilt from scratch.
 /// 9: what scripts read and write is worked out across each folder (`links::project`).
@@ -404,6 +405,12 @@ fn syntax_lang(l: Language) -> Option<crate::syntax::Lang> {
     })
 }
 
+/// A file whose reader panics (a file no reader expected) is listed as unreadable; the rest of its folder is still read.
+fn read_guarded(f: &Found, settings: &Settings, machine: Option<&links::Machine>, duck: Option<&duckdb::Connection>) -> Content {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read_content(f, settings, machine, duck)))
+        .unwrap_or_else(|_| Content { error: Some(t!("error.unreadable")), ..Default::default() })
+}
+
 /// `duck` reads datasets; without it (files read on many threads, never datasets) they are listed by name.
 fn read_content(f: &Found, settings: &Settings, machine: Option<&links::Machine>, duck: Option<&duckdb::Connection>) -> Content {
     let mut c = Content::default();
@@ -669,7 +676,7 @@ impl Index {
                     .par_iter()
                     .map_init(
                         || if phase == 1 { crate::engine::offline_connection().ok() } else { None },
-                        |duck, f| (*f, read_content(f, settings, machine.as_ref(), duck.as_ref())),
+                        |duck, f| (*f, read_guarded(f, settings, machine.as_ref(), duck.as_ref())),
                     )
                     .collect();
                 result.failed += items.iter().filter(|(_, c)| c.error.is_some()).count() as u64;
@@ -705,7 +712,7 @@ impl Index {
         for chunk in changed[datasets..].chunks(256) {
             let items: Vec<(&Found, Content)> = chunk
                 .par_iter()
-                .map(|f| (*f, if skip(f) { Content::default() } else { read_content(f, settings, machine.as_ref(), None) }))
+                .map(|f| (*f, if skip(f) { Content::default() } else { read_guarded(f, settings, machine.as_ref(), None) }))
                 .collect();
             result.failed += items.iter().filter(|(_, c)| c.error.is_some()).count() as u64;
             self.store_all(folder_id, root, items, note_of)?;
@@ -831,11 +838,14 @@ impl Index {
     /// Forget the files under `dir`, so the next scan reads them again (a bulk folder whose
     /// contents are now asked for, or no longer).
     pub fn forget_under(&self, dir: &Path) -> Result<()> {
-        let key = format!("{}%", dir.to_string_lossy());
+        // Only what is inside the folder: not a neighbour whose name starts the same, and `_` and `%` in a name as themselves.
+        let dir = dir.to_string_lossy();
+        let inside = dir.trim_end_matches(['\\', '/']).replace('^', "^^").replace('%', "^%").replace('_', "^_");
+        let key = format!("{inside}{}%", std::path::MAIN_SEPARATOR);
         let mut db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tx = db.transaction()?;
-        tx.execute("DELETE FROM docs WHERE rowid IN (SELECT id FROM files WHERE path LIKE ?1)", [&key])?;
-        tx.execute("DELETE FROM files WHERE path LIKE ?1", [&key])?;
+        tx.execute("DELETE FROM docs WHERE rowid IN (SELECT id FROM files WHERE path LIKE ?1 ESCAPE '^')", [&key])?;
+        tx.execute("DELETE FROM files WHERE path LIKE ?1 ESCAPE '^'", [&key])?;
         tx.commit()?;
         Ok(())
     }
@@ -1130,6 +1140,22 @@ pub(crate) mod tests {
         assert_eq!(s.links, 1);
         let (m, err) = index.dataset(&dir.path().join("raw").join("broken.dta")).unwrap().unwrap();
         assert!(m.variables.is_empty() && err.unwrap().contains("Stata"));
+    }
+
+    /// Forgetting a folder forgets what is inside it, not a neighbour whose name starts the same or fits it as a pattern.
+    #[test]
+    fn forgetting_a_folder_leaves_its_neighbours() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        for f in ["te_ts/in.txt", "te_ts/deep/in.txt", "te_ts_old/out.txt", "teXts/out.txt", "te_ts.txt"] {
+            write(r, f, b"words");
+        }
+        let index = Index::in_memory();
+        let scope = index.scope(&[r.to_string_lossy().into_owned()]).unwrap();
+        index.scan((scope.folders[0].0, scope.folders[0].1.as_path()), &Settings::default(), &|_| String::new(), |_, _| {}).unwrap();
+        assert_eq!(index.summary(&scope).unwrap().texts, 5);
+        index.forget_under(&scope.folders[0].1.join("te_ts")).unwrap();
+        assert_eq!(index.summary(&scope).unwrap().texts, 3);
     }
 
     /// A folder of thousands of texts is listed by name, not read, unless asked; then read.
