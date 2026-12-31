@@ -198,17 +198,19 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
 
   // The filter box's example, made of this dataset's own columns and its first rows' values.
   const [example, setExample] = useState("");
+  // The columns are the same list until the file is opened again; the row count settling does not change them.
+  const columns = info?.columns;
   useEffect(() => {
     setExample("");
-    if (!info) return;
+    if (!columns) return;
     let live = true;
     readRows(path, 0, 20)
-      .then((rows) => live && setExample(filterExample(info.columns, rows)))
+      .then((rows) => live && setExample(filterExample(columns, rows)))
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [info, path]);
+  }, [columns, path]);
 
   // Open the file again, keeping the filter and sort shown.
   const reopen = () => {

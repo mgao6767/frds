@@ -28,10 +28,17 @@ export default function UsageIndicator() {
 
   useEffect(() => {
     if (!statusDiskFree) return setDisk(null);
-    const refresh = () => diskSpace().then(setDisk).catch(() => setDisk(null));
+    let live = true;
+    const refresh = () =>
+      diskSpace()
+        .then((d) => live && setDisk(d))
+        .catch(() => live && setDisk(null));
     refresh();
     const timer = setInterval(refresh, 15000);
-    return () => clearInterval(timer);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
   }, [statusDiskFree, scope]);
 
   const items: [string, ReactNode][] = [];

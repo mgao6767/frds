@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { fileRef, loadPlugins, makeContext, viewerFor } from "../plugins/host";
 import { setTabSettings } from "../shell/viewTools";
-import type { ViewerHandle } from "../plugins/types";
+import type { ViewerContext, ViewerHandle } from "../plugins/types";
 import { t } from "../i18n";
 import { stepZoom, useZoomInput, ZoomBadge } from "./zoom";
 
@@ -36,13 +36,19 @@ export default function PluginView({ path, focusLine = null, focusNonce, marks, 
     else if (h) setZoom((z) => stepZoom(z, d));
   });
 
+  // The line and words wanted now: they can change while the viewer is still loading.
+  const wanted = useRef({ focusLine, find });
+  wanted.current = { focusLine, find };
+  const context = useRef<ViewerContext | null>(null);
+
   useEffect(() => {
     let live = true;
     setState("loading");
     setError(null);
     setZoom(1);
     (async () => {
-      await loadPlugins();
+      // Without its plugins, the file is shown the plain way.
+      await loadPlugins().catch((e) => console.error("plugins failed to load", e));
       const found = viewerFor(path);
       if (!live) return;
       if (!found || !host.current) {
@@ -51,11 +57,17 @@ export default function PluginView({ path, focusLine = null, focusNonce, marks, 
       }
       setState("plugin");
       try {
-        const ctx = makeContext(found.plugin, path, { focusLine, marks, find, openFile: onOpenFile });
+        const asked = wanted.current;
+        const ctx = makeContext(found.plugin, path, { focusLine: asked.focusLine, marks, find: asked.find, openFile: onOpenFile });
+        context.current = ctx;
         const h = await found.viewer.mount(host.current, fileRef(path), ctx);
         if (!live) h.dispose();
         else {
           handle.current = h;
+          // Asked for another line or other words while it loaded.
+          const now = wanted.current;
+          if (now.focusLine !== asked.focusLine) h.setFocusLine?.(now.focusLine);
+          if (now.find.join(" ") !== asked.find.join(" ")) h.setFind?.(now.find);
           if (tab && h.settings) setTabSettings(tab, h.settings.bind(h), `plugin:${found.plugin}/${found.viewer.id}`); // i18n-ignore: an id
         }
       } catch (e) {
@@ -71,6 +83,7 @@ export default function PluginView({ path, focusLine = null, focusNonce, marks, 
       if (tab) setTabSettings(tab, null);
       handle.current?.dispose();
       handle.current = null;
+      context.current = null;
     };
     // The viewer is remounted for a new file; focus changes go through setFocusLine.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -81,11 +94,14 @@ export default function PluginView({ path, focusLine = null, focusNonce, marks, 
     // Opened again at no line, as before: the viewer stays where it is.
     if (focusLine === null && focused.current === null) return;
     focused.current = focusLine;
+    // A viewer still loading reads its context once it is ready.
+    if (context.current) context.current.focusLine = focusLine;
     handle.current?.setFocusLine?.(focusLine);
   }, [focusLine, focusNonce]);
 
   const findKey = find.join(" ");
   useEffect(() => {
+    if (context.current) context.current.find = find;
     handle.current?.setFind?.(find);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [findKey]);

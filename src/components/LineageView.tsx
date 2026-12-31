@@ -334,7 +334,13 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
   const [extra, setExtra] = useState<GraphNode | null>(null);
 
   useEffect(() => {
-    projectDuplicates().then(setDups).catch(() => setDups(null));
+    let live = true;
+    projectDuplicates()
+      .then((d) => live && setDups(d))
+      .catch(() => live && setDups(null));
+    return () => {
+      live = false;
+    };
   }, [scope, indexVersion]);
 
   useEffect(() => {

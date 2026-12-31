@@ -6,7 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import * as api from "./api";
 import { Followed, followQuery } from "./follow";
-import { baseName, Entry, errorMessage, IndexProgress, Project, Settings, Summary } from "./api";
+import { baseName, Entry, errorMessage, IndexProgress, Project, rootOf, Settings, Summary } from "./api";
 import { resolveLocale, setLocale, t } from "./i18n";
 import { FileIcon } from "./icons";
 import { loadPlugins, localTitle, notifyThemeChanged, onPluginsChanged, openPluginPage, pageList } from "./plugins/host";
@@ -417,7 +417,8 @@ export default function App() {
     if (!dir) return;
     try {
       const p = await api.addFolder(project.id, dir);
-      setProject(p);
+      // Another project may have been opened since.
+      if (projectId.current === p.id) setProject(p);
       refreshProjects();
       if (p.folders.length === project.folders.length) notify(t("app.folderAlreadyInProject", baseName(dir), project.name));
     } catch (e) {
@@ -430,7 +431,7 @@ export default function App() {
       if (!project) return;
       try {
         const p = await api.removeFolder(project.id, path);
-        setProject(p);
+        if (projectId.current === p.id) setProject(p);
         refreshProjects();
         notify(t("app.folderRemoved", baseName(path), p.name), {
           label: t("app.undo"),
@@ -1049,9 +1050,7 @@ export default function App() {
 function Breadcrumbs({ tab, folders, onFolder }: { tab: Tab | null; folders: string[]; onFolder: (p: string) => void }) {
   if (!tab?.path) return <div className="breadcrumbs muted">{tab ? tabTitle(tab) : ""}</div>;
   const path = tab.path;
-  const root = folders
-    .filter((f) => path.toLowerCase().startsWith(f.toLowerCase()))
-    .sort((a, b) => b.length - a.length)[0];
+  const root = rootOf(folders, path);
   if (!root) return <div className="breadcrumbs muted">{path}</div>;
   const sep = path.includes("\\") ? "\\" : "/";
   const parts = path.slice(root.length).split(/[\\/]/).filter(Boolean);

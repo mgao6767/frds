@@ -17,11 +17,16 @@ export default function SmartFolders({ query, onQuery, version }: Props) {
   const [tags, setTags] = useState<[string, number][]>([]);
 
   useEffect(() => {
-    listSmartFolders().then(setFolders).catch(() => setFolders([]));
-  }, [scope, version]);
-
-  useEffect(() => {
-    listTags().then(setTags).catch(() => setTags([]));
+    let live = true;
+    listSmartFolders()
+      .then((f) => live && setFolders(f))
+      .catch(() => live && setFolders([]));
+    listTags()
+      .then((g) => live && setTags(g))
+      .catch(() => live && setTags([]));
+    return () => {
+      live = false;
+    };
   }, [scope, version]);
 
   const q = query.trim();

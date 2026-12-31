@@ -58,10 +58,12 @@ export function refreshGit(force = false): Promise<void> {
 }
 
 let focusListening = false;
+/** The index pass and folders the status was last asked for, so views shown later do not ask again. */
+let readFor: string | null = null;
 
 /** The shared status, read again after index passes and when the window gets the focus. */
 export function useGitStatus(): GitView {
-  const { indexVersion } = useProject();
+  const { indexVersion, scope } = useProject();
   const [view, setView] = useState(current);
   useEffect(() => {
     listeners.add(setView);
@@ -75,8 +77,11 @@ export function useGitStatus(): GitView {
     };
   }, []);
   useEffect(() => {
+    const now = `${indexVersion} ${scope}`;
+    if (readFor === now) return;
+    readFor = now;
     void refreshGit(true);
-  }, [indexVersion]);
+  }, [indexVersion, scope]);
   return view;
 }
 

@@ -1,6 +1,6 @@
 // Right-click menus. Anything can open one with useContextMenu().show(event, items).
 
-import { createContext, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Icon, type IconName } from "./Icon";
 
@@ -32,21 +32,23 @@ export let showMenuAt: ((x: number, y: number, items: MenuItem[]) => void) | nul
 
 export function ContextMenuProvider({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState<Open | null>(null);
-  useEffect(() => {
-    showMenuAt = (x, y, items) => show(new MouseEvent("contextmenu", { clientX: x, clientY: y }), items);
-    return () => {
-      showMenuAt = null;
-    };
-  });
-  const show = (e: ReactMouseEvent | MouseEvent, items: MenuItem[]) => {
+  const show = useCallback((e: ReactMouseEvent | MouseEvent, items: MenuItem[]) => {
     e.preventDefault();
     e.stopPropagation();
     // Drop separators at the ends and doubled ones, left by items not shown.
     const tidy = items.filter((it, i, all) => it !== "separator" || (i > 0 && i < all.length - 1 && all[i - 1] !== "separator"));
     setMenu({ x: e.clientX, y: e.clientY, items: tidy });
-  };
+  }, []);
+  useEffect(() => {
+    showMenuAt = (x, y, items) => show(new MouseEvent("contextmenu", { clientX: x, clientY: y }), items);
+    return () => {
+      showMenuAt = null;
+    };
+  }, [show]);
+  // The same value while a menu opens and closes, so only the menu itself is drawn again.
+  const value = useMemo(() => ({ show }), [show]);
   return (
-    <Ctx.Provider value={{ show }}>
+    <Ctx.Provider value={value}>
       {children}
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
     </Ctx.Provider>

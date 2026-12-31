@@ -54,7 +54,15 @@ export default function MatchView({ start }: { start: string | null }) {
   idRef.current = id;
   // The keys Match proposes for the files picked, until the person chooses.
   const proposedKeys = useRef<[string | null, string | null]>([null, null]);
-  useEffect(() => () => void (idRef.current != null && api.matchClose(idRef.current)), []);
+  // A match that finishes after its tab closed is closed then.
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      if (idRef.current != null) void api.matchClose(idRef.current);
+    };
+  }, []);
 
   const run = useCallback(
     async (a: string, b: string, s: Settings) => {
@@ -66,6 +74,11 @@ export default function MatchView({ start }: { start: string | null }) {
       const same = summary != null && files[0] === a && files[1] === b;
       try {
         const out = await api.matchStart(a, b, { ...s, keys: s.keys ?? proposedKeys.current, answers_from: same ? before : null } satisfies MatchSetup);
+        if (closed.current) {
+          // The tab's own close let go of `before`, unless the match being replaced was not shown yet.
+          void api.matchClose(out.id);
+          return;
+        }
         if (before != null) void api.matchClose(before);
         setSummary(out);
         setBand("all");

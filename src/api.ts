@@ -870,11 +870,16 @@ export const extOf = (path: string) => {
   return i > 0 ? n.slice(i + 1).toLowerCase() : "";
 };
 
+/** The project folder that holds a path (the innermost, if folders nest), or the folder itself. */
+export const rootOf = (folders: string[], path: string): string | undefined =>
+  folders
+    // Inside the folder, not beside it under a longer name; a folder kept with its separator (a drive, `D:\`) ends in one.
+    .filter((f) => path.toLowerCase().startsWith(f.toLowerCase()) && (/[\\/]$/.test(f) || /[\\/]/.test(path[f.length] ?? "/")))
+    .sort((a, b) => b.length - a.length)[0];
+
 /** A path shown relative to the project folder that holds it. */
 export function displayPath(folders: string[], path: string): string {
-  const f = folders
-    .filter((f) => path.toLowerCase().startsWith(f.toLowerCase()) && /[\\/]/.test(path[f.length] ?? "/"))
-    .sort((a, b) => b.length - a.length)[0];
+  const f = rootOf(folders, path);
   if (!f) return path;
   const rest = path.slice(f.length).replace(/^[\\/]/, "");
   const sep = path.includes("\\") ? "\\" : "/";
