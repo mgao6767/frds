@@ -61,6 +61,17 @@ fn value_of(cell: &Data) -> Value {
     }
 }
 
+/// A cell's value as its column's type: Excel keeps every number as a float and a whole day as a date, and
+/// what reads the rows as they come (frds's own statistics, a mark's print) takes each value by its kind.
+fn as_column(v: Value, ty: ColType) -> Value {
+    match (v, ty) {
+        (Value::Float(f), ColType::Int) => Value::Int(f as i64),
+        (Value::Int(i), ColType::Float) => Value::Float(i as f64),
+        (Value::Date(d), ColType::Timestamp) => Value::Timestamp(d as i64 * 86_400_000_000),
+        (v, _) => v,
+    }
+}
+
 /// The narrowest column type that holds every cell, read from the cells as they are (as `value_of` would
 /// make them), so that no cell is copied to find it.
 fn column_type<'a>(cells: impl Iterator<Item = &'a Data>) -> ColType {
@@ -216,11 +227,11 @@ fn rows_of(path: &Path, chosen: Option<String>, shown: Option<u64>, sink: &mut d
         // whole sheet is held beside the one the reader keeps.
         const EMPTY: Data = Data::Empty;
         let types: Vec<ColType> = (0..width).map(|i| column_type(range.rows().skip(1).map(|r| r.get(i).unwrap_or(&EMPTY)))).collect();
-        sink.columns(&names.into_iter().zip(types).collect::<Vec<_>>())?;
+        sink.columns(&names.into_iter().zip(types.iter().copied()).collect::<Vec<_>>())?;
         let mut row = Vec::with_capacity(width);
         for r in it {
             row.clear();
-            row.extend((0..width).map(|i| r.get(i).map(value_of).unwrap_or(Value::Null)));
+            row.extend((0..width).map(|i| r.get(i).map(|c| as_column(value_of(c), types[i])).unwrap_or(Value::Null)));
             sink.row(&row)?;
         }
         return Ok(());
@@ -243,13 +254,23 @@ mod tests {
     }
 
     #[test]
+    fn a_cell_is_handed_on_as_its_columns_type() {
+        assert_eq!(as_column(Value::Float(10001.0), ColType::Int), Value::Int(10001));
+        assert_eq!(as_column(Value::Int(3), ColType::Float), Value::Float(3.0));
+        // A whole day in a column that also holds times of day: midnight of that day.
+        assert_eq!(as_column(Value::Date(1), ColType::Timestamp), Value::Timestamp(86_400_000_000));
+        assert_eq!(as_column(Value::Float(0.5), ColType::Float), Value::Float(0.5));
+        assert_eq!(as_column(Value::Float(2.0), ColType::Text), Value::Float(2.0));
+    }
+
+    #[test]
     fn reads_rows_of_the_first_sheet() {
         let mut c = crate::rows::Collect::default();
         rows(&fixture("crsp.xlsx"), &mut c).unwrap();
         let kinds: Vec<_> = c.columns.iter().map(|c| c.1).collect();
         assert_eq!(kinds, [ColType::Int, ColType::Text, ColType::Float]);
         assert_eq!(c.rows.len(), 4);
-        assert_eq!(c.rows[1], [Value::Float(10001.0), Value::Text("T1".into()), Value::Float(0.01)]);
+        assert_eq!(c.rows[1], [Value::Int(10001), Value::Text("T1".into()), Value::Float(0.01)]);
     }
 
     /// A copy of the two-sheet workbook of its own: a sheet chosen is chosen for the path,
