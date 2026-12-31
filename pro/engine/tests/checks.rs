@@ -705,3 +705,17 @@ fn values_at_a_bound_are_not_far_off_whichever_of_the_two_rules_is_on() {
     assert!(told(&["bounds"]).is_empty());
     assert!(told(&["bounds", "far"]).is_empty());
 }
+
+/// A rating's notches are values of their own, however rare one is beside the others: nothing offers to make
+/// `CCC-` a `CCC`, nor `BBB-` a `BBB`.
+#[test]
+fn a_ratings_notches_are_not_one_value_misspelt() {
+    let mut v: Vec<Option<String>> = Vec::new();
+    for (rating, k) in [("AAA", 300), ("AA+", 300), ("AA", 400), ("AA-", 400), ("BBB+", 500), ("BBB", 900), ("BBB-", 700), ("CCC+", 2), ("CCC", 200), ("CCC-", 2)] {
+        v.extend(std::iter::repeat_n(Some(rating.to_string()), k));
+    }
+    let n = v.len();
+    let d = Data { rows: n, columns: vec![num("id", "BIGINT", (0..n).map(|i| i as f64).collect()), text("rating", v)] };
+    let found: Vec<_> = issues(&d).into_iter().filter(|i| i.column.as_deref() == Some("rating") && matches!(i.kind, "text-variants" | "misspelt")).map(|i| i.kind).collect();
+    assert!(found.is_empty(), "{found:?}");
+}

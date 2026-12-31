@@ -20,6 +20,13 @@ fn normal(s: &str) -> String {
     chars.iter().enumerate().filter(|&(i, c)| !matches!(c, '.' | ',' | '_' | '\'' | '"') && (*c != '-' || !inside(i))).map(|(_, c)| *c).collect()
 }
 
+/// Whether two values differ only in a sign at an end, as a rating's notches do (`CCC`, `CCC-`, `CCC+`): each is a
+/// value of its own however rare, not the other misspelt.
+fn notches(a: &str, b: &str) -> bool {
+    let bare = |s: &str| s.trim_matches(['+', '-']).to_string();
+    bare(a) == bare(b)
+}
+
 /// Edit distance in UTF-16 units, given up past `most`.
 fn distance(a: &str, b: &str, most: usize) -> usize {
     let a: Vec<u16> = a.encode_utf16().collect();
@@ -182,7 +189,7 @@ pub fn text_checks_from(name: &str, counts: &[(String, usize)], rows_of: impl Fn
         let mut found: Vec<(String, usize, String, usize)> = Vec::new();
         for (f, k, raw) in forms.iter().filter(|(f, k, _)| *k as f64 <= rare_at && utf16_len(f) >= 4) {
             let most = if utf16_len(f) >= 8 { 2 } else { 1 };
-            let mut near: Vec<&(String, usize, String)> = forms.iter().filter(|(g, m, _)| *m >= k * 20 && g != f && distance(f, g, 2) <= most).collect();
+            let mut near: Vec<&(String, usize, String)> = forms.iter().filter(|(g, m, _)| *m >= k * 20 && g != f && !notches(f, g) && distance(f, g, 2) <= most).collect();
             near.sort_by(|a, b| b.1.cmp(&a.1));
             if let Some(n) = near.first() {
                 found.push((raw.clone(), *k, n.2.clone(), n.1));

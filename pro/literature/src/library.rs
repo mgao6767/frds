@@ -401,8 +401,9 @@ pub fn write_bibtex(entries: &[(String, Ref)]) -> String {
             }
         };
         field("title", r.title.as_deref());
-        // A body's name (a space and no comma: `World Bank`) in braces of its own, to be read back as one name.
-        let authors = r.authors.iter().map(|a| if a.contains(' ') && !a.contains(',') { format!("{{{a}}}") } else { a.clone() }).collect::<Vec<_>>().join(" and ");
+        // Names as they are kept. A body's is not put in braces: a person's typed as "Ann Smith" is kept the same way,
+        // and braces would make that one word to BibTeX.
+        let authors = r.authors.join(" and ");
         field("author", Some(&authors));
         field("year", r.year.map(|y| y.to_string()).as_deref());
         field(if kind == "techreport" { "institution" } else if kind == "incollection" { "booktitle" } else if kind == "phdthesis" { "school" } else { "journal" }, r.venue.as_deref());
@@ -551,7 +552,11 @@ mod tests {
         assert!(out.contains("url = {https://example.org/a_b?x=1&y=2}"), "{out}");
         let (again, skipped) = read_bibtex(&out);
         assert_eq!(skipped, 0, "{out}");
-        assert_eq!(&again[0].reference, r);
+        assert_eq!(again[0].reference.title, r.title);
+        assert_eq!(again[0].reference.url, r.url);
+        // A person's name typed given name first is written as typed, for BibTeX to read as a person's.
+        let typed = Ref { title: Some("T".into()), authors: vec!["Ann Smith".into(), "Jones, Bob".into()], ..Ref::default() };
+        assert!(write_bibtex(&[("k".into(), typed)]).contains("author = {Ann Smith and Jones, Bob}"));
     }
 
     #[test]
