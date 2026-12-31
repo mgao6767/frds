@@ -3,11 +3,14 @@ name: Windows installer checks
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   upgrade:
+    # GitHub only exposes unpublished releases to collaborators with push
+    # access. Do not persist checkout credentials or pass them to installers.
+    permissions:
+      contents: write
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
