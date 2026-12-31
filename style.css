@@ -430,64 +430,63 @@
       pre.code:first-of-type { white-space: pre-wrap; }
     }
   }
-  /* The features as a tour. On a wide screen the screenshot stays in the middle of the page; above it the feature's
-     name, heading and three points change, and one turn of the wheel (or an arrow key) goes to the next feature.
-     On a narrow screen, or without the site's script, each feature is its words and its screenshot. */
-  .tour { border-block-start: 1px solid var(--rule); }
-  .tour-feature {
-    padding-block: clamp(3.5rem, 2rem + 6vw, 6.5rem); scroll-margin-block-start: 4.25rem; text-align: center;
+  /* The features, one after another: each its name, heading and three points, with its screenshot under them. */
+  .showcase { border-block-start: 1px solid var(--rule); }
+  .showcase-item {
+    padding-block: clamp(3rem, 2rem + 4vw, 5.5rem); scroll-margin-block-start: 4.25rem; text-align: center;
     & + & { border-block-start: 1px solid var(--rule); }
-  }
-  .tour-text, .tour-head {
     .eyebrow { display: block; margin: 0; }
-    :is(h2, h3) { font-family: var(--serif); font-size: clamp(1.8rem, 1.3rem + 1.6vw, 2.7rem); line-height: 1.1; font-weight: 600; color: var(--ink); letter-spacing: -0.015em; margin-block: 0.7rem 0; }
+    h2 { font-size: clamp(1.8rem, 1.3rem + 1.6vw, 2.7rem); line-height: 1.1; margin-block: 0.7rem 0; }
     .ticks {
       margin-block: 1.4rem 0; margin-inline: auto; max-inline-size: 66rem; text-align: start; font-size: 1.02rem; line-height: 1.45;
       @media (width > 52rem) { grid-template-columns: repeat(3, 1fr); gap: 0.6rem 2.5rem; }
     }
+    .shot { max-inline-size: 64rem; margin-block-start: 2.5rem; margin-inline: auto; }
   }
-  .tour-inline { margin-block-start: 2.5rem; .shot { max-inline-size: 70rem; margin-inline: auto; } }
-  .tour-stage, .tour-skip { display: none; }
-  @media (width > 64rem) {
-    .tour { display: grid; }
-    .tour-steps, .tour-stage, .tour-skip { grid-area: 1 / 1; }
-    .tour-feature { block-size: 100vh; padding: 0; border: 0 !important; }
-    /* The words are shown on the stage; these stay for screen readers. */
-    .tour-feature > .tour-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    .tour-inline { display: none; }
-    .tour-stage {
-      position: sticky; inset-block-start: 4.25rem; block-size: calc(100vh - 4.25rem); align-self: start; z-index: 1;
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.75rem; padding-block: 1rem 4.2rem;
-    }
-    /* The way past the tour: a button at the middle of the screen's foot, under the screenshot. */
-    .tour-skip {
-      display: block; position: sticky; inset-block-start: calc(100vh - 3.6rem); align-self: start; justify-self: center;
-      margin: 0; z-index: 2;
-      a {
-        display: inline-block; padding: 0.5rem 1.15rem; border-radius: 999px; border: 1px solid var(--rule-strong);
-        background: var(--card); color: var(--ink); font-size: 0.95rem; font-weight: 600; text-decoration: none; box-shadow: var(--shadow);
+  /* The other features, side by side: the next one shows at the edge, so there is plainly more. */
+  .carousel {
+    border-block-start: 1px solid var(--rule); padding-block: clamp(3rem, 2rem + 4vw, 5.5rem); overflow: clip;
+    h2 { font-size: clamp(1.8rem, 1.3rem + 1.6vw, 2.7rem); line-height: 1.1; text-align: center; }
+  }
+  .carousel-bar {
+    display: flex; align-items: center; justify-content: center; gap: 0.75rem; margin-block: 1.75rem 2rem;
+    .shots-tabs { display: flex; gap: 0.25rem; padding: 0.25rem; border-radius: 999px; background: var(--card); border: 1px solid var(--rule); }
+    .shots-tab {
+      padding: 0.4rem 0.95rem; border: 0; border-radius: 999px; background: none; color: var(--muted);
+      font-size: 0.92rem; font-weight: 600; white-space: nowrap; cursor: pointer;
+      &:hover { color: var(--ink); }
+      &[aria-current="true"] {
+        /* Fills as its time passes. */
+        background: linear-gradient(var(--accent-ink) 0 0) 0 / calc(var(--spent, 0) * 100%) 100% no-repeat var(--ink); color: var(--paper);
       }
-      a:hover { background: var(--ink); color: var(--paper); border-color: var(--ink); }
     }
+    .carousel-count { display: none; min-inline-size: 4rem; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+    @media (width <= 62rem) { .shots-tabs { display: none; } .carousel-count { display: block; } }
   }
-  .tour-heads { position: relative; inline-size: min(70rem, 92vw); block-size: 12rem; text-align: center; }
-  .tour-head { position: absolute; inset-inline: 0; inset-block-end: 0; opacity: 0; visibility: hidden; }
-  .tour-head.on { opacity: 1; visibility: visible; }
-  .tour-frames {
-    position: relative; aspect-ratio: 16 / 10;
-    inline-size: min(92vw, 80rem, calc((100vh - 4.25rem - 20.2rem) * 1.6));
+  .carousel-step {
+    inline-size: 2.75rem; block-size: 2.75rem; flex: none; border-radius: 50%; border: 1px solid var(--rule-strong);
+    background: var(--card); color: var(--ink); font-size: 1.1rem; cursor: pointer;
+    &:hover { background: var(--ink); color: var(--paper); }
   }
-  .tour-frame {
-    position: absolute; inset: 0; opacity: 0; visibility: hidden;
-    &.on { opacity: 1; visibility: visible; }
+  .carousel-play {
+    display: grid; place-items: center;
+    svg { inline-size: 1.1rem; block-size: 1.1rem; fill: currentColor; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+    .play { display: none; }
+    .is-stopped & { .play { display: block; } .pause { display: none; } }
   }
-  /* A short screen: the words closer set, so the screenshot keeps its size. */
-  @media (height < 50rem) {
-    .tour-heads { block-size: 10rem; }
-    .tour-head h3 { font-size: 1.7rem; margin-block-start: 0.3rem; }
-    .tour-head .ticks { font-size: 0.92rem; margin-block-start: 0.9rem; }
-    .tour-stage { gap: 1.1rem; }
-    .tour-frames { inline-size: min(92vw, 80rem, calc((100vh - 4.25rem - 16.8rem) * 1.6)); }
+  .carousel-track {
+    --edge: max(1.25rem, (100% - 76rem) / 2);
+    --slide: min(52rem, 82vw, max(34rem, (100vh - 27rem) * 1.6));
+    display: flex; gap: 1.5rem; margin: 0;
+    /* Room after the last one, so that it too comes to rest at the page's edge. */
+    padding: 0.25rem max(var(--edge), 100% - var(--edge) - var(--slide)) 2.5rem var(--edge); margin-block-end: -2.5rem; list-style: none;
+    overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: var(--edge); scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
+    > li { flex: none; inline-size: var(--slide); scroll-snap-align: start; scroll-margin-block-start: 14rem; opacity: 0.4; scale: 0.94; transform-origin: 0 40%; }
+    > li.on { opacity: 1; scale: 1; }
+    h3 { font-family: var(--serif); font-size: 1.45rem; font-weight: 600; margin-block: 1.4rem 0.35rem; }
+    p { color: var(--ink-soft); max-inline-size: 44rem; }
+    @media (prefers-reduced-motion: no-preference) { scroll-behavior: smooth; }
   }
   .feature .shot .shot-open { box-shadow: var(--shadow); }
   .health { background: var(--card); }
@@ -535,6 +534,13 @@
 
   /* Editions */
   .editions-grid { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); max-inline-size: 56rem; }
+  /* On the home page the editions stand between features, on the same middle line. */
+  .home .editions {
+    border-block-start: 1px solid var(--rule);
+    .section-head { margin-inline: auto; text-align: center; justify-items: center; .eyebrow { display: block; margin-inline: 0; } }
+    .editions-grid { margin-inline: auto; }
+  }
+  .home .hero .meta { margin-block-end: 1.5rem; }
   .edition {
     display: flex; flex-direction: column; padding: 2rem 2rem 1.75rem; border-radius: var(--radius);
     border: 1px solid var(--rule-strong); background: var(--card);
@@ -873,9 +879,8 @@
 @layer motion {
   @media (prefers-reduced-motion: no-preference) {
     .pro-fan-card { transition: translate 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
+    .carousel-track > li { transition: opacity 0.5s ease, scale 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); }
     .privacy-note { animation: note-in 0.4s ease-out 0.6s both; }
-    :is(.tour-frame, .tour-head) { transition: opacity 0.25s ease, visibility 0s linear 0.25s; }
-    :is(.tour-frame, .tour-head).on { transition: opacity 0.25s ease, visibility 0s; }
   }
 
   @view-transition { navigation: auto; }
