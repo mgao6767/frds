@@ -37,8 +37,11 @@ export function setFixLanguage(l: FixLanguage): void {
 
 /** A number as code: no thousands separators, no exponent where avoidable. */
 const num = (x: number) => (Number.isInteger(x) ? String(x) : String(Number(x.toPrecision(12))));
-/** Text in double quotes, for Stata, R, Python; single for SAS. */
+/** Text in double quotes, for R and Python; single for SAS. */
 const dq = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+/** Text for Stata, which has no backslash escapes: in compound quotes, so a quote within is itself, and with
+ * the signs that start a macro (`$`, a backtick) held off. */
+const stq = (s: string) => "`\"" + s.replace(/[$`]/g, "\\$&") + "\"'";
 const sq = (s: string) => `'${s.replace(/'/g, "''")}'`;
 /** A column in R: `df$x` where the name allows, else `df[["x"]]`. */
 const rcol = (c: string) => (/^[A-Za-z.][A-Za-z0-9._]*$/.test(c) ? `df$${c}` : `df[[${dq(c)}]]`);
@@ -95,7 +98,7 @@ export function fixCode(i: Issue, lang: FixLanguage, dtypeOf: (column: string) =
     case "misspelt": {
       const map = mapping(i);
       if (!map.length) return null;
-      if (lang === "stata") return map.map(([v, to]) => `replace ${col} = ${dq(to)} if ${col} == ${dq(v)}`).join("\n");
+      if (lang === "stata") return map.map(([v, to]) => `replace ${col} = ${stq(to)} if ${col} == ${stq(v)}`).join("\n");
       if (lang === "r") return map.map(([v, to]) => `${rcol(col)}[${rcol(col)} %in% ${dq(v)}] <- ${dq(to)}`).join("\n");
       if (lang === "python") return `${pycol(col)} = ${pycol(col)}.replace({${map.map(([v, to]) => `${dq(v)}: ${dq(to)}`).join(", ")}})`;
       return map.map(([v, to]) => `if ${sas(col)} = ${sq(v)} then ${sas(col)} = ${sq(to)};`).join("\n");

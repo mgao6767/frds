@@ -76,6 +76,8 @@ export function format(v: number, dtype: string, locale = "en"): string {
   if (!Number.isFinite(v)) return "—";
   if (/^DATE$/i.test(dtype)) return new Date(v * 86_400_000).toISOString().slice(0, 10);
   if (/^TIMESTAMP/i.test(dtype)) return new Date(v * 1000).toISOString().replace("T", " ").replace(/\.000Z$|Z$/, "");
+  // A whole number in full: 9999999, a code for missing, is not 10,000,000.
+  if (Number.isInteger(v)) return v.toLocaleString(locale);
   return v.toLocaleString(locale, { maximumSignificantDigits: 6 });
 }
 

@@ -31,6 +31,7 @@ import {
   askCard,
   wholeBar,
   type LargeActions,
+  plain as unmarked,
 } from "./ui.ts";
 import { words } from "./words.ts";
 import { say as sayFor } from "./say.ts";
@@ -146,7 +147,8 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
       for (const i of of) lines.push(`- ${issueText(i, say, st, ctx.locale).replace(/`/g, "")}`);
       lines.push("");
     }
-    await copyText(lines.join("\n").trim() + "\n");
+    // Without the marks that set a column's name apart on the page: pasted, they are boxes around each name.
+    await copyText(unmarked(lines.join("\n")).trim() + "\n");
     const was = button.textContent;
     button.textContent = say.copied;
     setTimeout(() => (button.textContent = was), 1500);

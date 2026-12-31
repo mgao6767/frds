@@ -507,6 +507,8 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
       try {
         const vs = await ctx.pro!.invoke<Version[]>("pro_compare_versions", { path: file.path, query });
         if (gone || me !== run) return;
+        // What was searched for is no longer what the box says: a newer search is on its way, or none is wanted.
+        if (query !== null && search.value.trim() !== query) return;
         if (query === null) {
           const ls = vs.filter((v) => v.likely);
           likely.replaceChildren(ls.length ? list(ls) : el("div", "cmp-muted", w.noLikely));
@@ -718,18 +720,21 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
       return d > 0 && EXTENSIONS.includes(n.slice(d + 1).toLowerCase()) && !n.startsWith("~$");
     };
     const rel = (work: string, p: string) => (p.toLowerCase().startsWith(work.toLowerCase()) ? p.slice(work.length).replace(/^[\\/]/, "") : p);
+    let changesAsked = 0;
     const showChanges = async (repo: RepoRefs, rev: string, label: string) => {
       state = { ...s, mode: "since", since: { work: repo.work, rev, label }, open: false };
       save();
       list.replaceChildren(el("div", "cmp-muted cmp-pad", w.reading));
+      // The changes of the commit last picked only: an earlier one's, slower to come, are not shown under it.
+      const mine = ++changesAsked;
       let changes: FileChange[];
       try {
         changes = await ctx.pro!.invoke<FileChange[]>("pro_compare_changes", { work: repo.work, commit: rev });
       } catch (e) {
-        if (!gone && me === run) list.replaceChildren(el("div", "cmp-muted cmp-pad", w.failed(errorText(e))));
+        if (!gone && me === run && mine === changesAsked) list.replaceChildren(el("div", "cmp-muted cmp-pad", w.failed(errorText(e))));
         return;
       }
-      if (gone || me !== run) return;
+      if (gone || me !== run || mine !== changesAsked) return;
       if (!changes.length) return void list.replaceChildren(el("div", "cmp-muted cmp-pad", w.noChanges));
       const l = el("div", "cmp-list");
       for (const c of changes) {

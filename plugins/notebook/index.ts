@@ -102,7 +102,7 @@ function output(o: Output, ctx: ViewerContext): HTMLElement | null {
 }
 
 function render(nb: Notebook, ctx: ViewerContext, root: HTMLElement): Map<number, HTMLElement> {
-  const language = nb.metadata?.kernelspec?.language ?? nb.metadata?.language_info?.name ?? "python";
+  const language = (nb.metadata?.kernelspec?.language ?? nb.metadata?.language_info?.name ?? "python").toLowerCase();
   const byLine = new Map<number, HTMLElement>();
   let line = 1;
   for (const cell of nb.cells ?? []) {

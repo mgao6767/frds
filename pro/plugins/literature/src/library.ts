@@ -377,9 +377,14 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     if (st.selected === null) {
       st.detail = null;
     } else {
+      // An answer for a paper no longer the one picked is dropped: it would be shown, and edited, under the other.
+      const id = st.selected;
       try {
-        st.detail = await invoke<Detail>("pro_library_paper", { id: st.selected });
+        const d = await invoke<Detail>("pro_library_paper", { id });
+        if (id !== st.selected) return;
+        st.detail = d;
       } catch {
+        if (id !== st.selected) return;
         st.detail = null;
       }
     }
@@ -1572,7 +1577,9 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     // A paper's form being filled in is kept, whatever else about the paper changes meanwhile.
     const keep = detailDrawn && (detailDrawn.key === key || (st.editing && detailDrawn.editing && detailDrawn.id === st.selected));
     const detailEl = keep ? detailDrawn!.el : detail();
-    detailDrawn = { key, id: st.selected, editing: st.editing, el: detailEl };
+    // A form is one being filled in only once the paper is there to fill it from: Edit asked of a paper still
+    // being read must not keep the empty panel drawn meanwhile.
+    detailDrawn = { key, id: st.selected, editing: st.editing && !!st.detail, el: detailEl };
     const panelKey = JSON.stringify([st.panel, st.view.lookup.services]);
     const p = panelDrawn?.key === panelKey ? panelDrawn.el : panel();
     panelDrawn = { key: panelKey, el: p };
