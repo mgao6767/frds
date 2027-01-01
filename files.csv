@@ -119,3 +119,12 @@ date,version,file,downloads
 2026-12-31,v3.3.0,frds_aarch64.app.tar.gz,1
 2026-12-31,v3.3.0,frds_x64.app.tar.gz,1
 2026-12-31,v3.2.1,frds_3.2.1_x64-setup.exe,27
+2027-01-01,v3.3.0,frds-3.3.0-1.x86_64.rpm,3
+2027-01-01,v3.3.0,frds_3.3.0_aarch64.dmg,4
+2027-01-01,v3.3.0,frds_3.3.0_amd64.AppImage,5
+2027-01-01,v3.3.0,frds_3.3.0_amd64.deb,4
+2027-01-01,v3.3.0,frds_3.3.0_x64-setup.exe,5
+2027-01-01,v3.3.0,frds_3.3.0_x64.dmg,3
+2027-01-01,v3.3.0,frds_3.3.0_x64_en-US.msi,4
+2027-01-01,v3.0.5,frds_3.0.5_x64-setup.exe,9
+2027-01-01,v3.0.0,frds_3.0.0_x64_en-US.msi,54
